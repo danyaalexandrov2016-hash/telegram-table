@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Админ-панель</title>
+  <style>
+    body { background: #0e1621; color: #fff; font-family: -apple-system, sans-serif; padding: 30px; }
+    .box { background: #17212b; padding: 20px; border-radius: 12px; max-width: 600px; margin-bottom: 20px; }
+    input, select, button { padding: 10px; border-radius: 8px; border: none; margin-right: 8px; }
+    input, select { background: #242f3d; color: #fff; }
+    button { background: #2b5278; color: #fff; cursor: pointer; font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    td, th { padding: 10px; border-bottom: 1px solid #242f3d; text-align: left; }
+  </style>
+</head>
+<body>
+  <a href="/chat" style="color:#64b5f6; text-decoration:none;">← Вернуться в мессенджер</a>
+  <h1 style="margin: 15px 0;">👑 Панель управления</h1>
+
+  <div class="box">
+    <h3>Управление пользователем</h3>
+    <form action="/admin/action" method="POST" style="margin-top: 10px;">
+      <input type="text" name="username" placeholder="Введите @username" required>
+      <select name="action">
+        <option value="make_admin">Выдать права Админа</option>
+        <option value="give_stars">Начислить 1000 ⭐</option>
+        <option value="give_premium">Выдать Telegram Premium 💎</option>
+      </select>
+      <button type="submit">Применить</button>
+    </form>
+  </div>
+
+  <div class="box">
+    <h3>Все пользователи</h3>
+    <table>
+      <tr><th>Username</th><th>Номер</th><th>Звезды</th><th>Статус</th></tr>
+      <% users.forEach(u => { %>
+        <tr>
+          <td>@<%= u.username %> <%= u.is_admin ? '👑' : '' %></td>
+          <td><%= u.anon_number %></td>
+          <td><%= u.stars %> ⭐</td>
+          <td><%= u.is_premium ? 'Premium 💎' : 'Обычный' %></td>
+        </tr>
+      <% }) %>
+    </table>
+  </div>
+</body>
+</html>

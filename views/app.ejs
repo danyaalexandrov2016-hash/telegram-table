@@ -1,1 +1,226 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>SmartVibe</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --bg-main: #0e1621;
+      --bg-panel: #17212b;
+      --bg-input: #242f3d;
+      --accent: #2b5278;
+      --msg-other: #182533;
+      --text: #ffffff;
+    }
+    body.theme-light {
+      --bg-main: #e6ebee;
+      --bg-panel: #ffffff;
+      --bg-input: #f1f3f4;
+      --accent: #3390ec;
+      --msg-other: #ffffff;
+      --text: #000000;
+    }
+    body.theme-purple {
+      --bg-main: #130b24;
+      --bg-panel: #1e1238;
+      --bg-input: #2d1b54;
+      --accent: #6c3ce9;
+      --msg-other: #261647;
+      --text: #ffffff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, sans-serif; }
+    body { display: flex; height: 100vh; background: var(--bg-main); color: var(--text); overflow: hidden; transition: 0.2s; }
+    .sidebar { width: 300px; background: var(--bg-panel); border-right: 1px solid rgba(0,0,0,0.2); display: flex; flex-direction: column; }
+    .search-box { padding: 12px; display: flex; gap: 8px; }
+    .search-box input { flex: 1; padding: 10px; border-radius: 20px; border: none; background: var(--bg-input); color: var(--text); outline: none; }
+    .chat-list { flex: 1; overflow-y: auto; }
+    .chat-item { padding: 12px 16px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(0,0,0,0.1); }
+    .chat-item:hover, .chat-item.active { background: var(--accent); color: #fff; }
+    .main { flex: 1; display: flex; flex-direction: column; background: var(--bg-main); }
+    .chat-header { padding: 15px 20px; background: var(--bg-panel); font-weight: bold; display: flex; justify-content: space-between; }
+    .messages { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .msg { max-width: 60%; padding: 10px 14px; border-radius: 12px; background: var(--msg-other); align-self: flex-start; word-wrap: break-word; box-shadow: 0 1px 2px rgba(0,0,0,0.2); }
+    .msg.mine { background: var(--accent); color: #fff; align-self: flex-end; }
+    .gift-card { background: linear-gradient(135deg, #2b5278, #5c2b78); color: #fff; text-align: center; padding: 15px; border-radius: 14px; }
+    .input-area { padding: 12px; background: var(--bg-panel); display: flex; gap: 10px; align-items: center; }
+    .input-area input[type="text"] { flex: 1; padding: 12px; border-radius: 8px; border: none; background: var(--bg-input); color: var(--text); outline: none; }
+    .btn { padding: 10px 14px; border: none; border-radius: 8px; background: var(--accent); color: #fff; cursor: pointer; font-weight: bold; font-size: 13px; }
+    .profile-panel { width: 300px; background: var(--bg-panel); border-left: 1px solid rgba(0,0,0,0.2); padding: 20px; overflow-y: auto; }
+    .gifts-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+    .gift-slot { background: var(--bg-input); padding: 10px; border-radius: 10px; text-align: center; font-size: 13px; font-weight: bold; }
+    .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); justify-content: center; align-items: center; }
+    .modal-box { background: var(--bg-panel); padding: 24px; border-radius: 16px; width: 320px; }
+    .theme-btn { width: 100%; padding: 10px; margin-top: 8px; border-radius: 8px; border: none; cursor: pointer; font-weight: bold; }
+    .badge { background: #3390ec; color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 6px; margin-left: 4px; }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <div class="search-box">
+      <button class="btn" onclick="openSettings()">Опции</button>
+      <input type="text" id="search" placeholder="Поиск @username или +888..." onkeyup="filterUsers()">
+    </div>
+    <div class="chat-list" id="chat-list">
+      <div class="chat-item" onclick="openChat(<%= me.id %>, 'Избранное', '<%= me.anon_number %>')">
+        <div><strong>Избранное</strong><br><small style="opacity:0.7">Сохраненные сообщения</small></div>
+      </div>
+      <% users.forEach(u => { if(u.id !== me.id) { %>
+        <div class="chat-item user-row" data-search="<%= u.username %> <%= u.anon_number %>" onclick="openChat(<%= u.id %>, '@<%= u.username %>', '<%= u.anon_number %>')">
+          <div>
+            <strong>@<%= u.username %><% if(u.is_premium) { %><span class="badge">PRO</span><% } %></strong><br>
+            <small style="opacity:0.7"><%= u.anon_number %></small>
+          </div>
+        </div>
+      <% } }) %>
+    </div>
+    <div style="padding: 12px; background: rgba(0,0,0,0.2); font-size: 13px;">
+      Ваш номер: <strong style="color:#64b5f6"><%= me.anon_number %></strong><br>
+      Баланс: <strong><%= me.stars %> Stars</strong>
+      <% if (me.is_admin) { %>
+        <br><a href="/admin" style="color:#ffab40; text-decoration:none; font-weight:bold;">Открыть Админ-панель</a>
+      <% } %>
+    </div>
+  </div>
 
+  <div class="main">
+    <div class="chat-header" id="chat-title">Выберите чат слева</div>
+    <div class="messages" id="messages"></div>
+    <div class="input-area" id="input-area" style="display:none;">
+      <input type="file" id="file-input" style="display:none;" onchange="sendFile()">
+      <button class="btn" onclick="document.getElementById('file-input').click()">Файл</button>
+      <button class="btn" onclick="toggleGiftMenu()">Подарок</button>
+      <input type="text" id="msg-input" placeholder="Написать сообщение..." onkeypress="if(event.key==='Enter') sendMsg()">
+      <button class="btn" onclick="sendMsg()">Отправить</button>
+    </div>
+    <div id="gift-menu" style="display:none; padding:12px; background:var(--bg-input); gap:10px; justify-content:center;">
+      <button class="btn" onclick="sendGift('Мишка', '[Мишка]', 15)">Мишка (15 Stars)</button>
+      <button class="btn" onclick="sendGift('Ракета', '[Ракета]', 25)">Ракета (25 Stars)</button>
+      <button class="btn" onclick="sendGift('Кристалл', '[Кристалл]', 50)">Кристалл (50 Stars)</button>
+    </div>
+  </div>
+
+  <div class="profile-panel">
+    <h3 id="prof-name">@<%= me.username %><% if(me.is_premium) { %><span class="badge">PRO</span><% } %></h3>
+    <p id="prof-num" style="color:#64b5f6; margin: 6px 0;"><%= me.anon_number %></p>
+    <% if (!me.is_premium) { %>
+      <button class="btn" style="width:100%; margin:10px 0; background:#5c2b78;" onclick="buyPremium()">Купить Premium (50 Stars)</button>
+    <% } %>
+    <hr style="opacity:0.2; margin: 15px 0;">
+    <h4>Подарки в профиле</h4>
+    <div class="gifts-grid" id="prof-gifts">
+      <% myGifts.forEach(g => { %>
+        <div class="gift-slot" title="От @<%= g.from_username %>"><%= g.gift_icon %></div>
+      <% }) %>
+    </div>
+  </div>
+
+  <div class="modal" id="settings-modal" onclick="if(event.target===this) closeSettings()">
+    <div class="modal-box">
+      <h3>Настройки SmartVibe</h3>
+      <p style="margin: 12px 0 6px; font-size: 14px; opacity: 0.8;">Выберите тему оформления:</p>
+      <button class="theme-btn" style="background:#17212b; color:#fff;" onclick="setTheme('dark')">Ночная синяя (Дуров)</button>
+      <button class="theme-btn" style="background:#ffffff; color:#000; border:1px solid #ccc;" onclick="setTheme('light')">Светлая дневная</button>
+      <button class="theme-btn" style="background:#2d1b54; color:#fff;" onclick="setTheme('purple')">Неоновая фиолетовая</button>
+      <button class="btn" style="width:100%; margin-top:15px;" onclick="closeSettings()">Закрыть</button>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    const myId = <%= me.id %>;
+    let currentTargetId = null;
+
+    const savedTheme = localStorage.getItem('sv_theme');
+    if (savedTheme) setTheme(savedTheme);
+
+    function openSettings() { document.getElementById('settings-modal').style.display = 'flex'; }
+    function closeSettings() { document.getElementById('settings-modal').style.display = 'none'; }
+    function setTheme(t) {
+      document.body.className = t === 'dark' ? '' : 'theme-' + t;
+      localStorage.setItem('sv_theme', t);
+    }
+
+    socket.emit('join', myId);
+
+    function filterUsers() {
+      const q = document.getElementById('search').value.toLowerCase();
+      document.querySelectorAll('.user-row').forEach(el => {
+        el.style.display = el.dataset.search.toLowerCase().includes(q) ? 'flex' : 'none';
+      });
+    }
+
+    async function openChat(id, name, num) {
+      currentTargetId = id;
+      document.getElementById('chat-title').innerText = `${name} (${num})`;
+      document.getElementById('input-area').style.display = 'flex';
+      document.getElementById('prof-name').innerText = name;
+      document.getElementById('prof-num').innerText = num;
+
+      const res = await fetch(`/api/chat/${id}`);
+      const data = await res.json();
+      
+      const box = document.getElementById('messages');
+      box.innerHTML = '';
+      data.messages.forEach(renderMessage);
+
+      const giftsBox = document.getElementById('prof-gifts');
+      giftsBox.innerHTML = data.gifts.map(g => `<div class="gift-slot" title="От @${g.from_username}">${g.gift_icon}</div>`).join('');
+    }
+
+    function renderMessage(m) {
+      const box = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = 'msg' + (m.sender_id === myId ? ' mine' : '');
+      if (m.gift_icon) {
+        div.innerHTML = `<div class="gift-card"><div style="font-size:18px; margin-bottom:5px;">${m.gift_icon}</div><b>${m.text}</b></div>`;
+      } else if (m.file_data) {
+        div.innerHTML = `Файл: <a href="${m.file_data}" download="${m.file_name}" style="color:#64b5f6">${m.file_name}</a>`;
+      } else {
+        div.innerText = m.text;
+      }
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function sendMsg() {
+      const inp = document.getElementById('msg-input');
+      if (!inp.value.trim() || !currentTargetId) return;
+      socket.emit('send_message', { senderId: myId, receiverId: currentTargetId, text: inp.value });
+      inp.value = '';
+    }
+
+    function sendFile() {
+      const file = document.getElementById('file-input').files[0];
+      if (!file || !currentTargetId) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        socket.emit('send_message', { senderId: myId, receiverId: currentTargetId, fileData: reader.result, fileName: file.name });
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function toggleGiftMenu() {
+      const gm = document.getElementById('gift-menu');
+      gm.style.display = gm.style.display === 'none' ? 'flex' : 'none';
+    }
+
+    function sendGift(giftName, giftIcon, price) {
+      if (!currentTargetId) return;
+      socket.emit('send_gift', { senderId: myId, receiverId: currentTargetId, giftName, giftIcon, price });
+      toggleGiftMenu();
+    }
+
+    async function buyPremium() {
+      const res = await fetch('/api/buy-premium', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) location.reload();
+      else alert(data.message);
+    }
+
+    socket.on('new_message', (m) => {
+      if (m.sender_id === currentTargetId || m.receiver_id === currentTargetId) renderMessage(m);
+    });
+  </script>
+</body>
+</html>

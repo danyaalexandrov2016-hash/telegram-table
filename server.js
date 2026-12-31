@@ -1,68 +1,214 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8">
-  <title>Telegram Web — Вход</title>
-  <style>
-    body { background: #0e1621; color: #fff; font-family: -apple-system, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-    .card { background: #17212b; padding: 30px; border-radius: 16px; width: 340px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); text-align: center; }
-    input { width: 100%; padding: 12px; margin: 8px 0; border-radius: 8px; border: 1px solid #2b5278; background: #242f3d; color: #fff; box-sizing: border-box; }
-    button { width: 100%; padding: 12px; margin-top: 10px; border-radius: 8px; border: none; background: #2b5278; color: #fff; font-weight: bold; cursor: pointer; transition: 0.2s; }
-    button:hover { background: #3a6d9c; }
-    .drum { font-size: 22px; font-weight: bold; color: #64b5f6; background: #0e1621; padding: 14px; border-radius: 10px; margin: 12px 0; letter-spacing: 1px; border: 1px dashed #2b5278; }
-    .tabs { display: flex; gap: 10px; margin-bottom: 15px; }
-    .tabs button { margin: 0; background: #242f3d; }
-    .tabs button.active { background: #2b5278; }
-    .error { color: #ff5252; font-size: 14px; margin-bottom: 10px; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h2>Telegram</h2>
-    <% if (error) { %><div class="error"><%= error %></div><% } %>
-    <div class="tabs">
-      <button id="tab-reg" class="active" onclick="showTab('reg')">Регистрация</button>
-      <button id="tab-log" onclick="showTab('log')">Вход</button>
-    </div>
+const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
+const session = require('express-session');
+const { Pool } = require('pg');
 
-    <form id="form-reg" action="/register" method="POST">
-      <div class="drum" id="drum-display">+888 0000 0000</div>
-      <input type="hidden" name="anon_number" id="anon-input" required>
-      <button type="button" onclick="spinDrum()" style="background:#1e3a5f; margin-bottom: 10px;">🎰 Крутить барабан (+888)</button>
-      <input type="text" name="username" placeholder="Придумайте @username" required>
-      <input type="password" name="password" placeholder="Пароль" required>
-      <button type="submit">Создать аккаунт</button>
-    </form>
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
 
-    <form id="form-log" action="/login" method="POST" style="display:none;">
-      <input type="text" name="login" placeholder="@username или +888 XXXX XXXX" required>
-      <input type="password" name="password" placeholder="Пароль" required>
-      <button type="submit">Войти</button>
-    </form>
-  </div>
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false }
+});
 
-  <script>
-    function showTab(t) {
-      document.getElementById('form-reg').style.display = t === 'reg' ? 'block' : 'none';
-      document.getElementById('form-log').style.display = t === 'log' ? 'block' : 'none';
-      document.getElementById('tab-reg').classList.toggle('active', t === 'reg');
-      document.getElementById('tab-log').classList.toggle('active', t === 'log');
+const SUPER_ADMIN = (process.env.SUPER_ADMIN || 'durov').toLowerCase();
+
+app.set('view engine', 'ejs');
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true }));
+app.use(session({
+  secret: process.env.SESSION_SECRET || 'super-secret-tg-key',
+  resave: false,
+  saveUninitialized: false
+}));
+
+async function initDB() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      username VARCHAR(50) UNIQUE NOT NULL,
+      password VARCHAR(100) NOT NULL,
+      anon_number VARCHAR(20) UNIQUE NOT NULL,
+      stars INT DEFAULT 100,
+      is_premium BOOLEAN DEFAULT FALSE,
+      is_admin BOOLEAN DEFAULT FALSE
+    );
+    CREATE TABLE IF NOT EXISTS messages (
+      id SERIAL PRIMARY KEY,
+      sender_id INT REFERENCES users(id),
+      receiver_id INT REFERENCES users(id),
+      text TEXT,
+      file_data TEXT,
+      file_name VARCHAR(255),
+      gift_icon VARCHAR(50),
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS user_gifts (
+      id SERIAL PRIMARY KEY,
+      user_id INT REFERENCES users(id),
+      from_username VARCHAR(50),
+      gift_name VARCHAR(50),
+      gift_icon VARCHAR(50)
+    );
+  `);
+}
+initDB().catch(console.error);
+
+async function generateAnonNumber() {
+  while (true) {
+    const p1 = Math.floor(1000 + Math.random() * 9000);
+    const p2 = Math.floor(1000 + Math.random() * 9000);
+    const num = `+888 ${p1} ${p2}`;
+    const res = await pool.query('SELECT id FROM users WHERE anon_number = $1', [num]);
+    if (res.rows.length === 0) return num;
+  }
+}
+
+app.get('/', (req, res) => {
+  if (req.session.userId) return res.redirect('/chat');
+  res.render('auth', { error: null });
+});
+
+app.get('/api/spin-number', async (req, res) => {
+  const num = await generateAnonNumber();
+  res.json({ number: num });
+});
+
+app.post('/register', async (req, res) => {
+  const username = req.body.username.trim().toLowerCase().replace('@', '');
+  const { password, anon_number } = req.body;
+  const isAdmin = (username === SUPER_ADMIN);
+  try {
+    const result = await pool.query(
+      'INSERT INTO users (username, password, anon_number, is_admin) VALUES ($1, $2, $3, $4) RETURNING id',
+      [username, password, anon_number, isAdmin]
+    );
+    req.session.userId = result.rows[0].id;
+    res.redirect('/chat');
+  } catch (e) {
+    res.render('auth', { error: 'Этот @username или номер уже заняты!' });
+  }
+});
+
+app.post('/login', async (req, res) => {
+  const login = req.body.login.trim().toLowerCase().replace('@', '');
+  const { password } = req.body;
+  const result = await pool.query(
+    'SELECT * FROM users WHERE (username = $1 OR anon_number = $1) AND password = $2',
+    [login, password]
+  );
+  if (result.rows.length > 0) {
+    req.session.userId = result.rows[0].id;
+    if (result.rows[0].username === SUPER_ADMIN && !result.rows[0].is_admin) {
+      await pool.query('UPDATE users SET is_admin = TRUE WHERE id = $1', [result.rows[0].id]);
     }
-    async function spinDrum() {
-      const display = document.getElementById('drum-display');
-      let ticks = 0;
-      const interval = setInterval(() => {
-        display.innerText = `+888 ${Math.floor(1000+Math.random()*9000)} ${Math.floor(1000+Math.random()*9000)}`;
-        if (++ticks > 10) clearInterval(interval);
-      }, 50);
-      const res = await fetch('/api/spin-number');
-      const data = await res.json();
-      setTimeout(() => {
-        display.innerText = data.number;
-        document.getElementById('anon-input').value = data.number;
-      }, 550);
+    res.redirect('/chat');
+  } else {
+    res.render('auth', { error: 'Неверный логин или пароль' });
+  }
+});
+
+app.get('/chat', async (req, res) => {
+  if (!req.session.userId) return res.redirect('/');
+  const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
+  const usersRes = await pool.query('SELECT id, username, anon_number, is_premium FROM users');
+  const giftsRes = await pool.query('SELECT * FROM user_gifts WHERE user_id = $1', [req.session.userId]);
+  
+  res.render('app', {
+    me: meRes.rows[0],
+    users: usersRes.rows,
+    myGifts: giftsRes.rows
+  });
+});
+
+app.get('/api/chat/:targetId', async (req, res) => {
+  if (!req.session.userId) return res.status(401).end();
+  const meId = req.session.userId;
+  const targetId = req.params.targetId;
+  
+  const msgs = await pool.query(
+    `SELECT * FROM messages 
+     WHERE (sender_id = $1 AND receiver_id = $2) OR (sender_id = $2 AND receiver_id = $1) 
+     ORDER BY created_at ASC`,
+    [meId, targetId]
+  );
+  const gifts = await pool.query('SELECT * FROM user_gifts WHERE user_id = $1', [targetId]);
+  res.json({ messages: msgs.rows, gifts: gifts.rows });
+});
+
+app.post('/api/buy-premium', async (req, res) => {
+  if (!req.session.userId) return res.status(401).end();
+  const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
+  const me = meRes.rows[0];
+  if (me.stars >= 50 && !me.is_premium) {
+    await pool.query('UPDATE users SET stars = stars - 50, is_premium = TRUE WHERE id = $1', [me.id]);
+    return res.json({ success: true });
+  }
+  res.json({ success: false, message: 'Нужно 50 ⭐' });
+});
+
+app.get('/admin', async (req, res) => {
+  if (!req.session.userId) return res.redirect('/');
+  const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
+  const me = meRes.rows[0];
+  if (!me.is_admin && me.username !== SUPER_ADMIN) return res.status(403).send('Доступ запрещен');
+  
+  const allUsers = await pool.query('SELECT id, username, anon_number, stars, is_premium, is_admin FROM users ORDER BY id ASC');
+  res.render('admin', { me, users: allUsers.rows, msg: null });
+});
+
+app.post('/admin/action', async (req, res) => {
+  if (!req.session.userId) return res.redirect('/');
+  const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
+  const me = meRes.rows[0];
+  if (!me.is_admin && me.username !== SUPER_ADMIN) return res.status(403).end();
+
+  const targetUsername = req.body.username.trim().toLowerCase().replace('@', '');
+  const { action } = req.body;
+
+  if (action === 'make_admin') {
+    await pool.query('UPDATE users SET is_admin = TRUE WHERE username = $1', [targetUsername]);
+  } else if (action === 'give_stars') {
+    await pool.query('UPDATE users SET stars = stars + 1000 WHERE username = $1', [targetUsername]);
+  } else if (action === 'give_premium') {
+    await pool.query('UPDATE users SET is_premium = TRUE WHERE username = $1', [targetUsername]);
+  }
+  res.redirect('/admin');
+});
+
+io.on('connection', (socket) => {
+  socket.on('join', (userId) => socket.join(`user_${userId}`));
+
+  socket.on('send_message', async (data) => {
+    const { senderId, receiverId, text, fileData, fileName } = data;
+    const saved = await pool.query(
+      'INSERT INTO messages (sender_id, receiver_id, text, file_data, file_name) VALUES ($1, $2, $3, $4, $5) RETURNING *',
+      [senderId, receiverId, text || '', fileData || null, fileName || null]
+    );
+    io.to(`user_${receiverId}`).to(`user_${senderId}`).emit('new_message', saved.rows[0]);
+  });
+
+  socket.on('send_gift', async (data) => {
+    const { senderId, receiverId, giftName, giftIcon, price } = data;
+    const senderRes = await pool.query('SELECT * FROM users WHERE id = $1', [senderId]);
+    const sender = senderRes.rows[0];
+
+    if (sender.stars >= price) {
+      await pool.query('UPDATE users SET stars = stars - $1 WHERE id = $2', [price, senderId]);
+      await pool.query(
+        'INSERT INTO user_gifts (user_id, from_username, gift_name, gift_icon) VALUES ($1, $2, $3, $4)',
+        [receiverId, sender.username, giftName, giftIcon]
+      );
+      const saved = await pool.query(
+        'INSERT INTO messages (sender_id, receiver_id, text, gift_icon) VALUES ($1, $2, $3, $4) RETURNING *',
+        [senderId, receiverId, `Подарил(а): ${giftName}`, giftIcon]
+      );
+      io.to(`user_${receiverId}`).to(`user_${senderId}`).emit('new_message', saved.rows[0]);
     }
-    spinDrum();
-  </script>
-</body>
-</html>
+  });
+});
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => console.log(`Server running on port ${PORT}`));

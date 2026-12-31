@@ -3,6 +3,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const session = require('express-session');
 const { Pool } = require('pg');
+const path = require('path');
 
 const app = express();
 const server = http.createServer(app);
@@ -13,24 +14,25 @@ const pool = new Pool({
   ssl: { rejectUnauthorized: false }
 });
 
-const SUPER_ADMIN = (process.env.SUPER_ADMIN || 'durov').toLowerCase();
+const SUPER_ADMIN = (process.env.SUPER_ADMIN || 'danya').toLowerCase();
 
 app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'super-secret-tg-key',
-  resave: false,
-  saveUninitialized: false
+  secret: 'smartvibe-secret-key-2027',
+  resave: true,
+  saveUninitialized: true
 }));
 
 async function initDB() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id SERIAL PRIMARY KEY,
-      username VARCHAR(50) UNIQUE NOT NULL,
+      username VARCHAR(100) UNIQUE NOT NULL,
       password VARCHAR(100) NOT NULL,
-      anon_number VARCHAR(20) UNIQUE NOT NULL,
+      anon_number VARCHAR(30) UNIQUE NOT NULL,
       stars INT DEFAULT 100,
       is_premium BOOLEAN DEFAULT FALSE,
       is_admin BOOLEAN DEFAULT FALSE
@@ -48,8 +50,8 @@ async function initDB() {
     CREATE TABLE IF NOT EXISTS user_gifts (
       id SERIAL PRIMARY KEY,
       user_id INT REFERENCES users(id),
-      from_username VARCHAR(50),
-      gift_name VARCHAR(50),
+      from_username VARCHAR(100),
+      gift_name VARCHAR(100),
       gift_icon VARCHAR(50)
     );
   `);
@@ -72,66 +74,79 @@ app.get('/', (req, res) => {
 });
 
 app.get('/api/spin-number', async (req, res) => {
-  const num = await generateAnonNumber();
-  res.json({ number: num });
+  try {
+    const num = await generateAnonNumber();
+    res.json({ number: num });
+  } catch (e) {
+    res.json({ number: `+888 ${Math.floor(1000+Math.random()*9000)} ${Math.floor(1000+Math.random()*9000)}` });
+  }
 });
 
 app.post('/register', async (req, res) => {
-  const username = req.body.username.trim().toLowerCase().replace('@', '');
-  const { password, anon_number } = req.body;
-  const isAdmin = (username === SUPER_ADMIN);
   try {
+    const username = req.body.username.trim().toLowerCase().replace('@', '');
+    const { password, anon_number } = req.body;
+    const isAdmin = (username === SUPER_ADMIN);
     const result = await pool.query(
       'INSERT INTO users (username, password, anon_number, is_admin) VALUES ($1, $2, $3, $4) RETURNING id',
       [username, password, anon_number, isAdmin]
     );
     req.session.userId = result.rows[0].id;
-    res.redirect('/chat');
+    req.session.save(() => res.redirect('/chat'));
   } catch (e) {
-    res.render('auth', { error: 'Этот @username или номер уже заняты!' });
+    res.render('auth', { error: 'Ошибка регистрации: ' + e.message });
   }
 });
 
 app.post('/login', async (req, res) => {
-  const login = req.body.login.trim().toLowerCase().replace('@', '');
-  const { password } = req.body;
-  const result = await pool.query(
-    'SELECT * FROM users WHERE (username = $1 OR anon_number = $1) AND password = $2',
-    [login, password]
-  );
-  if (result.rows.length > 0) {
-    req.session.userId = result.rows[0].id;
-    if (result.rows[0].username === SUPER_ADMIN && !result.rows[0].is_admin) {
-      await pool.query('UPDATE users SET is_admin = TRUE WHERE id = $1', [result.rows[0].id]);
+  try {
+    const login = req.body.login.trim().toLowerCase().replace('@', '');
+    const { password } = req.body;
+    const result = await pool.query(
+      'SELECT * FROM users WHERE (username = $1 OR anon_number = $1) AND password = $2',
+      [login, password]
+    );
+    if (result.rows.length > 0) {
+      req.session.userId = result.rows[0].id;
+      if (result.rows[0].username === SUPER_ADMIN && !result.rows[0].is_admin) {
+        await pool.query('UPDATE users SET is_admin = TRUE WHERE id = $1', [result.rows[0].id]);
+      }
+      req.session.save(() => res.redirect('/chat'));
+    } else {
+      res.render('auth', { error: 'Неверный логин или пароль' });
     }
-    res.redirect('/chat');
-  } else {
-    res.render('auth', { error: 'Неверный логин или пароль' });
+  } catch (e) {
+    res.render('auth', { error: 'Ошибка входа: ' + e.message });
   }
 });
 
 app.get('/chat', async (req, res) => {
-  if (!req.session.userId) return res.redirect('/');
-  const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
-  const usersRes = await pool.query('SELECT id, username, anon_number, is_premium FROM users');
-  const giftsRes = await pool.query('SELECT * FROM user_gifts WHERE user_id = $1', [req.session.userId]);
-  
-  res.render('app', {
-    me: meRes.rows[0],
-    users: usersRes.rows,
-    myGifts: giftsRes.rows
-  });
+  try {
+    if (!req.session.userId) return res.redirect('/');
+    const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
+    if (meRes.rows.length === 0) {
+      req.session.destroy();
+      return res.redirect('/');
+    }
+    const usersRes = await pool.query('SELECT id, username, anon_number, is_premium FROM users');
+    const giftsRes = await pool.query('SELECT * FROM user_gifts WHERE user_id = $1', [req.session.userId]);
+    
+    res.render('app', {
+      me: meRes.rows[0],
+      users: usersRes.rows,
+      myGifts: giftsRes.rows
+    });
+  } catch (e) {
+    res.status(500).send('Ошибка загрузки чата: ' + e.message);
+  }
 });
 
 app.get('/api/chat/:targetId', async (req, res) => {
   if (!req.session.userId) return res.status(401).end();
   const meId = req.session.userId;
   const targetId = req.params.targetId;
-  
   const msgs = await pool.query(
-    `SELECT * FROM messages 
-     WHERE (sender_id = $1 AND receiver_id = $2) OR (sender_id = $2 AND receiver_id = $1) 
-     ORDER BY created_at ASC`,
+    `SELECT * FROM messages WHERE (sender_id = $1 AND receiver_id = $2) OR (sender_id = $2 AND receiver_id = $1) ORDER BY created_at ASC`,
     [meId, targetId]
   );
   const gifts = await pool.query('SELECT * FROM user_gifts WHERE user_id = $1', [targetId]);
@@ -146,15 +161,14 @@ app.post('/api/buy-premium', async (req, res) => {
     await pool.query('UPDATE users SET stars = stars - 50, is_premium = TRUE WHERE id = $1', [me.id]);
     return res.json({ success: true });
   }
-  res.json({ success: false, message: 'Нужно 50 ⭐' });
+  res.json({ success: false, message: 'Нужно 50 Stars' });
 });
 
 app.get('/admin', async (req, res) => {
   if (!req.session.userId) return res.redirect('/');
   const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
   const me = meRes.rows[0];
-  if (!me.is_admin && me.username !== SUPER_ADMIN) return res.status(403).send('Доступ запрещен');
-  
+  if (!me || (!me.is_admin && me.username !== SUPER_ADMIN)) return res.status(403).send('Доступ запрещен');
   const allUsers = await pool.query('SELECT id, username, anon_number, stars, is_premium, is_admin FROM users ORDER BY id ASC');
   res.render('admin', { me, users: allUsers.rows, msg: null });
 });
@@ -163,7 +177,7 @@ app.post('/admin/action', async (req, res) => {
   if (!req.session.userId) return res.redirect('/');
   const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
   const me = meRes.rows[0];
-  if (!me.is_admin && me.username !== SUPER_ADMIN) return res.status(403).end();
+  if (!me || (!me.is_admin && me.username !== SUPER_ADMIN)) return res.status(403).end();
 
   const targetUsername = req.body.username.trim().toLowerCase().replace('@', '');
   const { action } = req.body;
@@ -195,7 +209,7 @@ io.on('connection', (socket) => {
     const senderRes = await pool.query('SELECT * FROM users WHERE id = $1', [senderId]);
     const sender = senderRes.rows[0];
 
-    if (sender.stars >= price) {
+    if (sender && sender.stars >= price) {
       await pool.query('UPDATE users SET stars = stars - $1 WHERE id = $2', [price, senderId]);
       await pool.query(
         'INSERT INTO user_gifts (user_id, from_username, gift_name, gift_icon) VALUES ($1, $2, $3, $4)',

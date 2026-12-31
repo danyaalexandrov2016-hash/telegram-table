@@ -2,67 +2,234 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>SmartVibe — Вход</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SmartVibe — Вход и Регистрация</title>
   <style>
-    body { background: #0e1621; color: #fff; font-family: -apple-system, sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
-    .card { background: #17212b; padding: 30px; border-radius: 16px; width: 340px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); text-align: center; }
-    input { width: 100%; padding: 12px; margin: 8px 0; border-radius: 8px; border: 1px solid #2b5278; background: #242f3d; color: #fff; box-sizing: border-box; }
-    button { width: 100%; padding: 12px; margin-top: 10px; border-radius: 8px; border: none; background: #2b5278; color: #fff; font-weight: bold; cursor: pointer; transition: 0.2s; }
-    button:hover { background: #3a6d9c; }
-    .drum { font-size: 22px; font-weight: bold; color: #64b5f6; background: #0e1621; padding: 14px; border-radius: 10px; margin: 12px 0; letter-spacing: 1px; border: 1px dashed #2b5278; }
-    .tabs { display: flex; gap: 10px; margin-bottom: 15px; }
-    .tabs button { margin: 0; background: #242f3d; }
-    .tabs button.active { background: #2b5278; }
-    .error { color: #ff5252; font-size: 14px; margin-bottom: 10px; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 20%, #1a365d 0%, #090d16 60%, #05070c 100%);
+      color: #fff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      position: relative;
+    }
+    #season-canvas {
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .glass-card {
+      position: relative;
+      z-index: 2;
+      width: 370px;
+      padding: 32px;
+      border-radius: 26px;
+      background: rgba(25, 35, 52, 0.45);
+      backdrop-filter: blur(24px) saturate(180%);
+      -webkit-backdrop-filter: blur(24px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+      text-align: center;
+      animation: popIn 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.92) translateY(16px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .logo-wrap {
+      width: 64px; height: 64px;
+      margin: 0 auto 14px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.35), rgba(59, 130, 246, 0.15));
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 8px 20px rgba(56, 189, 248, 0.25);
+    }
+    h2 { font-size: 24px; font-weight: 700; letter-spacing: 0.3px; margin-bottom: 6px; }
+    .subtitle { font-size: 13px; color: rgba(255, 255, 255, 0.6); margin-bottom: 20px; }
+    .tabs {
+      display: flex;
+      background: rgba(10, 15, 25, 0.5);
+      padding: 4px;
+      border-radius: 14px;
+      margin-bottom: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .tabs button {
+      flex: 1;
+      padding: 10px;
+      border: none;
+      border-radius: 11px;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.65);
+      font-weight: 600;
+      font-size: 14px;
+      cursor: pointer;
+      transition: all 0.25s ease;
+    }
+    .tabs button.active {
+      background: rgba(56, 189, 248, 0.25);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+    input {
+      width: 100%;
+      padding: 13px 15px;
+      margin-bottom: 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(10, 15, 25, 0.55);
+      color: #fff;
+      font-size: 14px;
+      outline: none;
+      transition: all 0.2s ease;
+    }
+    input:focus {
+      border-color: #38bdf8;
+      background: rgba(15, 23, 42, 0.8);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+    }
+    .submit-btn {
+      width: 100%;
+      padding: 14px;
+      margin-top: 6px;
+      border-radius: 14px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #fff;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.2s ease;
+      box-shadow: 0 10px 24px rgba(37, 99, 235, 0.35);
+    }
+    .submit-btn:hover { transform: translateY(-1px); box-shadow: 0 14px 28px rgba(37, 99, 235, 0.5); }
+    .submit-btn:active { transform: scale(0.98); }
+    .error-box {
+      background: rgba(239, 68, 68, 0.2);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
   </style>
 </head>
 <body>
-  <div class="card">
+  <canvas id="season-canvas"></canvas>
+
+  <div class="glass-card">
+    <div class="logo-wrap">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 2L11 13"></path>
+        <path d="M22 2L15 22L11 13L2 9L22 2Z"></path>
+      </svg>
+    </div>
     <h2>SmartVibe</h2>
-    <% if (error) { %><div class="error"><%= error %></div><% } %>
+    <div class="subtitle">Защищенный мессенджер нового поколения</div>
+
+    <% if (error) { %>
+      <div class="error-box"><%= error %></div>
+    <% } %>
+
     <div class="tabs">
-      <button id="tab-reg" class="active" onclick="showTab('reg')">Регистрация</button>
-      <button id="tab-log" onclick="showTab('log')">Вход</button>
+      <button type="button" id="tab-log" class="active" onclick="switchTab('log')">Вход</button>
+      <button type="button" id="tab-reg" onclick="switchTab('reg')">Регистрация</button>
     </div>
 
-    <form id="form-reg" action="/register" method="POST">
-      <div class="drum" id="drum-display">+888 0000 0000</div>
-      <input type="hidden" name="anon_number" id="anon-input" required>
-      <button type="button" onclick="spinDrum()" style="background:#1e3a5f; margin-bottom: 10px;">🎰 Крутить барабан (+888)</button>
-      <input type="text" name="username" placeholder="Придумайте @username" required>
-      <input type="password" name="password" placeholder="Пароль" required>
-      <button type="submit">Создать аккаунт</button>
+    <form id="form-log" action="/login" method="POST">
+      <input type="text" name="login" placeholder="Ваш @username или номер телефона" required>
+      <input type="password" name="password" placeholder="Пароль от аккаунта" required>
+      <button type="submit" class="submit-btn">Войти в аккаунт</button>
     </form>
 
-    <form id="form-log" action="/login" method="POST" style="display:none;">
-      <input type="text" name="login" placeholder="@username или +888 XXXX XXXX" required>
-      <input type="password" name="password" placeholder="Пароль" required>
-      <button type="submit">Войти</button>
+    <form id="form-reg" action="/register" method="POST" style="display:none;">
+      <input type="text" name="phone" placeholder="Ваш номер (например, +7 900 123 45 67)" required>
+      <input type="text" name="username" placeholder="Придумайте @username" required>
+      <input type="password" name="password" placeholder="Надежный пароль" required>
+      <button type="submit" class="submit-btn">Создать аккаунт</button>
     </form>
   </div>
 
   <script>
-    function showTab(t) {
-      document.getElementById('form-reg').style.display = t === 'reg' ? 'block' : 'none';
-      document.getElementById('form-log').style.display = t === 'log' ? 'block' : 'none';
-      document.getElementById('tab-reg').classList.toggle('active', t === 'reg');
-      document.getElementById('tab-log').classList.toggle('active', t === 'log');
+    function switchTab(mode) {
+      document.getElementById('form-log').style.display = mode === 'log' ? 'block' : 'none';
+      document.getElementById('form-reg').style.display = mode === 'reg' ? 'block' : 'none';
+      document.getElementById('tab-log').classList.toggle('active', mode === 'log');
+      document.getElementById('tab-reg').classList.toggle('active', mode === 'reg');
     }
-    async function spinDrum() {
-      const display = document.getElementById('drum-display');
-      let ticks = 0;
-      const interval = setInterval(() => {
-        display.innerText = `+888 ${Math.floor(1000+Math.random()*9000)} ${Math.floor(1000+Math.random()*9000)}`;
-        if (++ticks > 10) clearInterval(interval);
-      }, 50);
-      const res = await fetch('/api/spin-number');
-      const data = await res.json();
-      setTimeout(() => {
-        display.innerText = data.number;
-        document.getElementById('anon-input').value = data.number;
-      }, 550);
-    }
-    spinDrum();
+
+    // Автоматический сезонный движок (Ноябрь - Июнь: снег, Июнь - Август: солнце, Сентябрь - Октябрь: листья)
+    (function initSeasonEffects() {
+      const canvas = document.getElementById('season-canvas');
+      const ctx = canvas.getContext('2d');
+      let w = canvas.width = window.innerWidth;
+      let h = canvas.height = window.innerHeight;
+      window.addEventListener('resize', () => { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; });
+
+      const month = new Date().getMonth(); // 0 = Янв, 5 = Июнь, 8 = Сент, 10 = Нояб
+      let season = 'snow';
+      if (month >= 6 && month <= 7) season = 'summer';
+      else if (month >= 8 && month <= 9) season = 'autumn';
+
+      const particles = Array.from({ length: 45 }, () => ({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: Math.random() * 3.5 + 1.5,
+        dx: (Math.random() - 0.5) * 1.2,
+        dy: Math.random() * 1.4 + 0.5,
+        angle: Math.random() * Math.PI * 2
+      }));
+
+      function draw() {
+        ctx.clearRect(0, 0, w, h);
+        if (season === 'summer') {
+          const grad = ctx.createRadialGradient(w * 0.85, h * 0.1, 10, w * 0.85, h * 0.1, 260);
+          grad.addColorStop(0, 'rgba(253, 224, 71, 0.25)');
+          grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, w, h);
+        }
+        particles.forEach(p => {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          if (season === 'snow') {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+            ctx.beginPath();
+            ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (season === 'autumn') {
+            ctx.rotate(p.angle);
+            ctx.fillStyle = 'rgba(249, 115, 22, 0.7)';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, p.r * 2.2, p.r, 0, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.55)';
+            ctx.beginPath();
+            ctx.arc(0, 0, p.r * 1.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+
+          p.x += p.dx + Math.sin(p.angle) * 0.3;
+          p.y += season === 'summer' ? -p.dy * 0.4 : p.dy;
+          p.angle += 0.02;
+
+          if (p.y > h + 10) { p.y = -10; p.x = Math.random() * w; }
+          if (p.y < -10) { p.y = h + 10; p.x = Math.random() * w; }
+          if (p.x > w + 10) p.x = -10;
+          if (p.x < -10) p.x = w + 10;
+        });
+        requestAnimationFrame(draw);
+      }
+      draw();
+    })();
   </script>
 </body>
 </html>

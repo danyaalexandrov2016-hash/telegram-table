@@ -52,7 +52,6 @@
       transition: background 0.35s ease, color 0.35s ease;
     }
 
-    /* Сезонный холст */
     #season-canvas {
       position: fixed;
       top: 0; left: 0;
@@ -61,7 +60,6 @@
       z-index: 1;
     }
 
-    /* Стеклянные панели */
     .glass {
       background: var(--glass-bg);
       backdrop-filter: blur(20px);
@@ -77,7 +75,6 @@
       z-index: 2;
     }
 
-    /* Левая панель (ПК) */
     .sidebar {
       width: 320px;
       display: flex;
@@ -155,7 +152,6 @@
       flex-shrink: 0;
     }
 
-    /* Центральная зона чата */
     .main-chat {
       flex: 1;
       display: flex;
@@ -231,7 +227,6 @@
       font-size: 15px;
     }
 
-    /* Правая панель профиля (ПК) */
     .right-panel {
       width: 300px;
       padding: 20px;
@@ -283,7 +278,6 @@
     }
     .gift-card:hover { background: var(--glass-hover); transform: scale(1.04); }
 
-    /* Выезжающее меню (Три полоски) */
     .drawer-overlay {
       display: none;
       position: fixed;
@@ -318,7 +312,6 @@
     }
     .menu-row:hover { background: var(--glass-hover); }
 
-    /* Модальные окна (Настройки и Магазин подарков) */
     .modal-bg {
       display: none;
       position: fixed;
@@ -337,7 +330,6 @@
       animation: popIn 0.25s ease;
     }
 
-    /* Нижняя плавающая стеклянная панель для телефона */
     .mobile-nav {
       display: none;
       position: fixed;
@@ -369,7 +361,6 @@
       font-weight: bold;
     }
 
-    /* Адаптация под телефон */
     @media (max-width: 860px) {
       .sidebar { width: 100%; border-right: none; padding-bottom: 84px; }
       .main-chat { display: none; width: 100%; }
@@ -430,7 +421,7 @@
         <button class="icon-btn" onclick="toggleDrawer(true)" title="Меню">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
-        <input type="text" class="search-input" id="search" placeholder="Поиск по @username или номеру..." onkeyup="filterUsers()">
+        <input type="text" class="search-input" id="search" placeholder="Найти по @username или номеру..." onkeyup="filterUsers()">
       </div>
 
       <div class="chat-list">
@@ -445,9 +436,12 @@
           </div>
         </div>
 
-        <!-- Пользователи -->
+        <!-- Результаты глобального поиска -->
+        <div id="global-search-results"></div>
+
+        <!-- Только активные диалоги -->
         <% users.forEach(u => { if (u.id !== me.id) { %>
-          <div class="chat-item user-row" data-search="<%= u.username %> <%= u.phone || u.anon_number %>" onclick="openChat(<%= u.id %>, '@<%= u.username %>', '<%= u.phone || u.anon_number %>')">
+          <div class="chat-item user-row" onclick="openChat(<%= u.id %>, '@<%= u.username %>', '<%= u.phone || u.anon_number %>')">
             <div class="avatar"><%= u.username[0].toUpperCase() %></div>
             <div>
               <strong>@<%= u.username %></strong>
@@ -575,7 +569,6 @@
     const myId = <%= me.id %>;
     let currentTargetId = null;
 
-    // Темы
     const savedTheme = localStorage.getItem('sv_theme');
     if (savedTheme) setTheme(savedTheme);
 
@@ -585,7 +578,6 @@
       localStorage.setItem('sv_theme', t);
     }
 
-    // Загрузка своего .ttf шрифта без установки в Windows
     function loadCustomFont(input) {
       const file = input.files[0];
       if (!file) return;
@@ -598,14 +590,12 @@
       reader.readAsDataURL(file);
     }
 
-    // Модальные окна и меню
     function toggleDrawer(open) {
       document.getElementById('drawer-overlay').style.display = open ? 'block' : 'none';
     }
     function openModal(id) { document.getElementById(id).style.display = 'flex'; }
     function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
-    // Мобильная навигация
     function switchMobileTab(tab) {
       document.body.classList.remove('mob-tab-profile', 'mob-chat-open');
       document.getElementById('nav-chats').classList.toggle('active', tab === 'chats');
@@ -618,11 +608,35 @@
 
     socket.emit('join', myId);
 
+    let searchTimer = null;
     function filterUsers() {
-      const q = document.getElementById('search').value.toLowerCase();
-      document.querySelectorAll('.user-row').forEach(el => {
-        el.style.display = el.dataset.search.toLowerCase().includes(q) ? 'flex' : 'none';
-      });
+      const q = document.getElementById('search').value.trim();
+      const box = document.getElementById('global-search-results');
+      if (!q) {
+        box.innerHTML = '';
+        return;
+      }
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(async () => {
+        const res = await fetch('/api/search-users?q=' + encodeURIComponent(q));
+        const list = await res.json();
+        if (list.length === 0) {
+          box.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--text-dim);">Никого не найдено</div>';
+          return;
+        }
+        box.innerHTML = '<div style="padding:4px 12px;font-size:11px;color:var(--accent);font-weight:bold;">Глобальный поиск</div>' +
+          list.map(u => {
+            const num = u.phone || u.anon_number || '';
+            const badge = u.is_premium ? '<span class="pill-badge">PRO</span>' : '';
+            return `<div class="chat-item" onclick="openChat(${u.id}, '@${u.username}', '${num}')">
+              <div class="avatar">${u.username[0].toUpperCase()}</div>
+              <div>
+                <strong>@${u.username}</strong>${badge}
+                <div style="font-size:12px;color:var(--text-dim);">${num}</div>
+              </div>
+            </div>`;
+          }).join('');
+      }, 250);
     }
 
     async function openChat(id, name, sub) {
@@ -702,7 +716,6 @@
       if (m.sender_id === currentTargetId || m.receiver_id === currentTargetId) renderMessage(m);
     });
 
-    // Автоматический сезонный движок (Ноябрь-Июнь: снег, Лето: солнце, Осень: листья)
     (function initSeason() {
       const canvas = document.getElementById('season-canvas');
       const ctx = canvas.getContext('2d');
@@ -710,10 +723,10 @@
       let h = canvas.height = window.innerHeight;
       window.addEventListener('resize', () => { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; });
 
-      const month = new Date().getMonth(); // 0 = Январь ... 11 = Декабрь
+      const month = new Date().getMonth();
       let mode = 'snow';
-      if (month >= 6 && month <= 7) mode = 'summer'; // Июль-Август
-      else if (month >= 8 && month <= 9) mode = 'autumn'; // Сентябрь-Октябрь
+      if (month >= 6 && month <= 7) mode = 'summer';
+      else if (month >= 8 && month <= 9) mode = 'autumn';
 
       const particles = Array.from({ length: 45 }, () => ({
         x: Math.random() * w,

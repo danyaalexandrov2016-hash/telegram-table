@@ -3,79 +3,81 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>SmartVibe — Вход</title>
+  <title>SmartVibe</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: #0f1621; color: #fff; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
-    .card { background: rgba(23, 33, 43, 0.85); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.1); padding: 28px 24px; border-radius: 20px; width: 100%; max-width: 360px; text-align: center; box-shadow: 0 12px 35px rgba(0,0,0,0.45); }
-    .logo { width: 64px; height: 64px; border-radius: 18px; background: #3390ec; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; }
+    body { background: #0f1621; color: #fff; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { width: 100%; max-width: 360px; background: rgba(23, 33, 43, 0.85); backdrop-filter: blur(18px); border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 28px 24px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
+    .logo { width: 64px; height: 64px; border-radius: 50%; background: #3390ec; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; }
     h2 { font-size: 22px; margin-bottom: 6px; }
-    p.sub { color: #8b9bb4; font-size: 13px; margin-bottom: 18px; }
-    .tabs { display: flex; background: #242f3d; padding: 4px; border-radius: 12px; margin-bottom: 16px; }
-    .tabs button { flex: 1; padding: 9px; border: none; border-radius: 9px; background: transparent; color: #8b9bb4; font-weight: 600; cursor: pointer; }
-    .tabs button.active { background: #3390ec; color: #fff; }
-    input { width: 100%; padding: 12px 14px; margin-bottom: 10px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.08); background: #242f3d; color: #fff; font-size: 15px; outline: none; }
-    input:focus { border-color: #3390ec; }
-    .submit-btn { width: 100%; padding: 13px; border-radius: 11px; border: none; background: #3390ec; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 4px; }
+    .sub { font-size: 13px; color: #8b9bb4; margin-bottom: 18px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; background: #1c2733; padding: 4px; border-radius: 12px; }
+    .tab { flex: 1; padding: 9px; border: none; background: none; color: #8b9bb4; font-weight: 600; border-radius: 9px; cursor: pointer; }
+    .tab.active { background: #3390ec; color: #fff; }
+    input { width: 100%; padding: 12px 14px; margin-bottom: 10px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.08); background: #242f3d; color: #fff; font-size: 15px; outline: none; }
+    .btn { width: 100%; padding: 13px; border: none; border-radius: 12px; background: #3390ec; color: #fff; font-weight: 600; font-size: 15px; cursor: pointer; margin-top: 4px; }
     .err { background: rgba(255, 82, 82, 0.15); color: #ff6b6b; padding: 10px; border-radius: 10px; font-size: 13px; margin-bottom: 12px; }
-    #auto-box { display: none; padding: 20px 0; color: #8b9bb4; font-size: 14px; }
   </style>
 </head>
 <body>
-  <div class="card">
+  <div class="card" id="auth-box">
     <div class="logo">
-      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
     </div>
     <h2>SmartVibe</h2>
-    <p class="sub">Быстрый и защищенный мессенджер</p>
+    <p class="sub">Быстрый облачный мессенджер</p>
 
-    <div id="auto-box">Выполняется автоматический вход в аккаунт...</div>
+    <% if (error) { %><div class="err"><%= error %></div><% } %>
 
-    <div id="auth-forms">
-      <% if (error) { %><div class="err"><%= error %></div><% } %>
-      <div class="err" id="url-err" style="display:none;">Неверный логин или пароль</div>
-
-      <div class="tabs">
-        <button id="t-log" class="active" onclick="setMode('log')">Вход</button>
-        <button id="t-reg" onclick="setMode('reg')">Регистрация</button>
-      </div>
-
-      <form id="f-log" action="/login" method="POST">
-        <input type="text" name="login" id="inp-login" placeholder="@username или номер телефона" required>
-        <input type="password" name="password" id="inp-pass" placeholder="Пароль" required>
-        <button type="submit" class="submit-btn">Войти</button>
-      </form>
-
-      <form id="f-reg" action="/register" method="POST" style="display:none;">
-        <input type="text" name="anon_number" placeholder="Ваш номер (например +7 999 000 00 00)" required>
-        <input type="text" name="username" placeholder="Придумайте @username" required>
-        <input type="password" name="password" placeholder="Придумайте пароль" required>
-        <button type="submit" class="submit-btn">Создать аккаунт</button>
-      </form>
+    <div class="tabs">
+      <button type="button" class="tab active" id="t-log" onclick="setTab('log')">Вход</button>
+      <button type="button" class="tab" id="t-reg" onclick="setTab('reg')">Регистрация</button>
     </div>
+
+    <form id="f-log" action="/login" method="POST" onsubmit="saveCreds(this.login.value, this.password.value)">
+      <input type="text" name="login" placeholder="@username или номер телефона" required>
+      <input type="password" name="password" placeholder="Пароль" required>
+      <button type="submit" class="btn">Войти</button>
+    </form>
+
+    <form id="f-reg" action="/register" method="POST" style="display:none;" onsubmit="saveCreds(this.username.value, this.password.value)">
+      <input type="text" name="anon_number" placeholder="Ваш номер (например +7 999 000 00 00)" required>
+      <input type="text" name="username" placeholder="Придумайте @username" required>
+      <input type="password" name="password" placeholder="Придумайте пароль" required>
+      <button type="submit" class="btn">Создать аккаунт</button>
+    </form>
   </div>
 
   <script>
-    function setMode(m) {
-      document.getElementById('f-log').style.display = m === 'log' ? 'block' : 'none';
-      document.getElementById('f-reg').style.display = m === 'reg' ? 'block' : 'none';
-      document.getElementById('t-log').classList.toggle('active', m === 'log');
-      document.getElementById('t-reg').classList.toggle('active', m === 'reg');
+    function setTab(t) {
+      document.getElementById('f-log').style.display = t === 'log' ? 'block' : 'none';
+      document.getElementById('f-reg').style.display = t === 'reg' ? 'block' : 'none';
+      document.getElementById('t-log').classList.toggle('active', t === 'log');
+      document.getElementById('t-reg').classList.toggle('active', t === 'reg');
     }
-
-    if (location.search.includes('err=1')) {
-      document.getElementById('url-err').style.display = 'block';
-    } else {
-      const savedLogin = localStorage.getItem('sv_login');
-      const savedPass = localStorage.getItem('sv_pass');
-      if (savedLogin && savedPass) {
-        document.getElementById('auth-forms').style.display = 'none';
-        document.getElementById('auto-box').style.display = 'block';
-        document.getElementById('inp-login').value = savedLogin;
-        document.getElementById('inp-pass').value = savedPass;
-        document.getElementById('f-log').submit();
+    function saveCreds(u, p) {
+      localStorage.setItem('sv_auto_u', u);
+      localStorage.setItem('sv_auto_p', p);
+    }
+    (function autoLogin() {
+      const hasError = <%= error ? 'true' : 'false' %>;
+      if (hasError) {
+        localStorage.removeItem('sv_auto_u');
+        localStorage.removeItem('sv_auto_p');
+        return;
       }
-    }
+      const u = localStorage.getItem('sv_auto_u');
+      const p = localStorage.getItem('sv_auto_p');
+      if (u && p) {
+        document.getElementById('auth-box').innerHTML = '<p style="color:#8b9bb4;padding:30px 0;">Вход в аккаунт...</p>';
+        const f = document.createElement('form');
+        f.method = 'POST';
+        f.action = '/login';
+        f.innerHTML = `<input name="login" value="${u}"><input name="password" value="${p}">`;
+        document.body.appendChild(f);
+        f.submit();
+      }
+    })();
   </script>
 </body>
 </html>

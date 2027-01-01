@@ -35,7 +35,8 @@ app.use(session({
   cookie: {
     maxAge: 365 * 24 * 60 * 60 * 1000,
     httpOnly: true,
-    sameSite: 'lax'
+    sameSite: 'lax',
+    secure: false
   }
 }));
 
@@ -77,6 +78,26 @@ app.get('/', (req, res) => {
   res.render('auth', { error: null });
 });
 
+// Авто-вход для APK/WebView через токен из localStorage
+app.post('/api/auto-login', async (req, res) => {
+  try {
+    const { userId, token } = req.body;
+    if (!userId || !token) return res.json({ success: false });
+    const result = await pool.query('SELECT id, username, password FROM users WHERE id = $1', [userId]);
+    if (result.rows.length > 0) {
+      const u = result.rows[0];
+      const expected = Buffer.from(`${u.id}:${u.username}:${u.password}`).toString('base64');
+      if (token === expected) {
+        req.session.userId = u.id;
+        return req.session.save(() => res.json({ success: true }));
+      }
+    }
+    res.json({ success: false });
+  } catch (e) {
+    res.json({ success: false });
+  }
+});
+
 app.post('/register', async (req, res) => {
   try {
     const username = req.body.username.trim().toLowerCase().replace('@', '');
@@ -87,11 +108,19 @@ app.post('/register', async (req, res) => {
     }
     const isAdmin = (username === SUPER_ADMIN);
     const result = await pool.query(
-      'INSERT INTO users (username, password, phone, anon_number, stars, is_admin) VALUES ($1, $2, $3, $3, 0, $4) RETURNING id',
+      'INSERT INTO users (username, password, phone, anon_number, stars, is_admin) VALUES ($1, $2, $3, $3, 0, $4) RETURNING id, username, password',
       [username, password, phone, isAdmin]
     );
-    req.session.userId = result.rows[0].id;
-    req.session.save(() => res.redirect('/chat'));
+    const u = result.rows[0];
+    const token = Buffer.from(`${u.id}:${u.username}:${u.password}`).toString('base64');
+    req.session.userId = u.id;
+    req.session.save(() => {
+      res.send(`<script>
+        localStorage.setItem('sv_uid', '${u.id}');
+        localStorage.setItem('sv_token', '${token}');
+        window.location.href = '/chat';
+      </script>`);
+    });
   } catch (e) {
     res.render('auth', { error: 'Этот @username или номер уже заняты' });
   }
@@ -106,11 +135,19 @@ app.post('/login', async (req, res) => {
       [login, password]
     );
     if (result.rows.length > 0) {
-      req.session.userId = result.rows[0].id;
-      if (result.rows[0].username === SUPER_ADMIN && !result.rows[0].is_admin) {
-        await pool.query('UPDATE users SET is_admin = TRUE WHERE id = $1', [result.rows[0].id]);
+      const u = result.rows[0];
+      req.session.userId = u.id;
+      if (u.username === SUPER_ADMIN && !u.is_admin) {
+        await pool.query('UPDATE users SET is_admin = TRUE WHERE id = $1', [u.id]);
       }
-      req.session.save(() => res.redirect('/chat'));
+      const token = Buffer.from(`${u.id}:${u.username}:${u.password}`).toString('base64');
+      req.session.save(() => {
+        res.send(`<script>
+          localStorage.setItem('sv_uid', '${u.id}');
+          localStorage.setItem('sv_token', '${token}');
+          window.location.href = '/chat';
+        </script>`);
+      });
     } else {
       res.render('auth', { error: 'Неверный логин или пароль' });
     }
@@ -122,7 +159,11 @@ app.post('/login', async (req, res) => {
 app.get('/logout', (req, res) => {
   req.session.destroy(() => {
     res.clearCookie('connect.sid');
-    res.redirect('/');
+    res.send(`<script>
+      localStorage.removeItem('sv_uid');
+      localStorage.removeItem('sv_token');
+      window.location.href = '/';
+    </script>`);
   });
 });
 
@@ -140,7 +181,6 @@ app.get('/chat', async (req, res) => {
       me.is_admin = true;
     }
 
-    // Загружаем ТОЛЬКО тех пользователей, с которыми уже была переписка
     const usersRes = await pool.query(`
       SELECT DISTINCT u.id, u.username, u.phone, u.anon_number, u.is_premium
       FROM users u
@@ -160,7 +200,6 @@ app.get('/chat', async (req, res) => {
   }
 });
 
-// Глобальный поиск пользователей по @username или номеру
 app.get('/api/search-users', async (req, res) => {
   if (!req.session.userId) return res.status(401).end();
   const q = (req.query.q || '').trim().toLowerCase().replace('@', '');

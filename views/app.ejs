@@ -1,318 +1,349 @@
-const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-const session = require('express-session');
-const pgSession = require('connect-pg-simple')(session);
-const { Pool } = require('pg');
-const path = require('path');
-
-const app = express();
-const server = http.createServer(app);
-const io = new Server(server);
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false }
-});
-
-const SUPER_ADMIN = (process.env.SUPER_ADMIN || 'dane7kaaaa').toLowerCase();
-
-app.set('view engine', 'ejs');
-app.set('views', path.join(__dirname, 'views'));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
-
-app.use(session({
-  store: new pgSession({
-    pool: pool,
-    createTableIfMissing: true
-  }),
-  secret: process.env.SESSION_SECRET || 'smartvibe-super-secret-2027',
-  resave: false,
-  saveUninitialized: false,
-  cookie: { maxAge: 365 * 24 * 60 * 60 * 1000 }
-}));
-
-async function initDB() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id SERIAL PRIMARY KEY,
-      username VARCHAR(100) UNIQUE NOT NULL,
-      password VARCHAR(100) NOT NULL,
-      anon_number VARCHAR(30) UNIQUE NOT NULL,
-      stars INT DEFAULT 0,
-      is_premium BOOLEAN DEFAULT FALSE,
-      is_admin BOOLEAN DEFAULT FALSE
-    );
-    CREATE TABLE IF NOT EXISTS messages (
-      id SERIAL PRIMARY KEY,
-      sender_id INT REFERENCES users(id),
-      receiver_id INT REFERENCES users(id),
-      text TEXT,
-      file_data TEXT,
-      file_name VARCHAR(255),
-      gift_icon VARCHAR(50),
-      created_at TIMESTAMP DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS user_gifts (
-      id SERIAL PRIMARY KEY,
-      user_id INT REFERENCES users(id),
-      from_username VARCHAR(100),
-      gift_name VARCHAR(100),
-      gift_icon VARCHAR(50)
-    );
-  `);
-}
-initDB().catch(console.error);
-
-app.get('/', (req, res) => {
-  if (req.session && req.session.userId) return res.redirect('/chat');
-  res.render('auth', { error: null });
-});
-
-app.get('/api/auto-login', async (req, res) => {
-  try {
-    const uid = parseInt(req.query.uid, 10);
-    if (!uid) return res.json({ ok: false });
-    const check = await pool.query('SELECT id FROM users WHERE id = $1', [uid]);
-    if (check.rows.length > 0) {
-      req.session.userId = check.rows[0].id;
-      return req.session.save(() => res.json({ ok: true }));
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SmartVibe</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --bg: #0f1621;
+      --panel: #17212b;
+      --glass: rgba(23, 33, 43, 0.78);
+      --border: rgba(255, 255, 255, 0.08);
+      --input: #242f3d;
+      --accent: #3390ec;
+      --msg-in: #182533;
+      --text: #ffffff;
+      --sub: #8b9bb4;
     }
-    res.json({ ok: false });
-  } catch (e) {
-    res.json({ ok: false });
-  }
-});
-
-app.post('/register', async (req, res) => {
-  try {
-    const username = (req.body.username || '').trim().toLowerCase().replace('@', '');
-    const password = (req.body.password || '').trim();
-    const anon_number = (req.body.anon_number || '').trim();
-    if (!username || !password || !anon_number) {
-      return res.render('auth', { error: 'Заполните все поля' });
+    body.theme-light {
+      --bg: #f4f4f5;
+      --panel: #ffffff;
+      --glass: rgba(255, 255, 255, 0.82);
+      --border: rgba(0, 0, 0, 0.08);
+      --input: #efeff4;
+      --accent: #3390ec;
+      --msg-in: #ffffff;
+      --text: #000000;
+      --sub: #707579;
     }
-    const isAdmin = (username === SUPER_ADMIN);
-    const result = await pool.query(
-      'INSERT INTO users (username, password, anon_number, stars, is_admin) VALUES ($1, $2, $3, 0, $4) RETURNING id',
-      [username, password, anon_number, isAdmin]
-    );
-    req.session.userId = result.rows[0].id;
-    req.session.save(() => res.redirect('/chat'));
-  } catch (e) {
-    res.render('auth', { error: 'Этот @username или номер уже заняты' });
-  }
-});
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+    #season-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 999; }
 
-app.post('/login', async (req, res) => {
-  try {
-    const login = (req.body.login || '').trim().toLowerCase().replace('@', '');
-    const password = (req.body.password || '').trim();
-    const cleanPhone = login.replace(/[^0-9]/g, '');
-    const result = await pool.query(
-      `SELECT * FROM users 
-       WHERE (LOWER(username) = $1 OR anon_number = $1 OR (LENGTH($3) >= 5 AND REGEXP_REPLACE(anon_number, '[^0-9]', '', 'g') LIKE '%' || $3)) 
-       AND password = $2`,
-      [login, password, cleanPhone]
-    );
-    if (result.rows.length > 0) {
-      const user = result.rows[0];
-      req.session.userId = user.id;
-      if (user.username.toLowerCase() === SUPER_ADMIN && !user.is_admin) {
-        await pool.query('UPDATE users SET is_admin = TRUE WHERE id = $1', [user.id]);
+    .app-wrap { display: flex; flex: 1; height: 100%; width: 100%; overflow: hidden; }
+    .sidebar { width: 340px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; height: 100%; }
+    .top-bar { padding: 12px 14px; background: var(--glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+    .icon-btn { background: none; border: none; color: var(--text); cursor: pointer; padding: 6px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+    .icon-btn:hover { background: var(--input); }
+    .search-inp { flex: 1; background: var(--input); border: none; color: var(--text); padding: 9px 14px; border-radius: 20px; outline: none; font-size: 14px; }
+
+    .list-area { flex: 1; overflow-y: auto; padding-bottom: 75px; }
+    .chat-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .chat-row:hover, .chat-row.active { background: rgba(51, 144, 236, 0.14); }
+    .avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 18px; flex-shrink: 0; }
+    .chat-meta { flex: 1; min-width: 0; }
+    .chat-name { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+    .chat-sub { font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .badge { background: var(--accent); color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 6px; font-weight: bold; }
+
+    .chat-view { flex: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg); }
+    .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+    .msg { max-width: 75%; padding: 10px 14px; border-radius: 14px; background: var(--msg-in); align-self: flex-start; font-size: 15px; line-height: 1.35; word-wrap: break-word; box-shadow: 0 1px 2px rgba(0,0,0,0.15); }
+    .msg.mine { background: var(--accent); color: #fff; align-self: flex-end; }
+    .gift-box { text-align: center; padding: 10px; }
+    .input-bar { padding: 10px 12px; background: var(--glass); backdrop-filter: blur(16px); border-top: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+    .msg-inp { flex: 1; background: var(--input); border: none; color: var(--text); padding: 10px 14px; border-radius: 20px; outline: none; font-size: 15px; }
+    .send-btn { background: var(--accent); color: #fff; border: none; width: 38px; height: 38px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+
+    .settings-view { padding: 20px 16px 85px; overflow-y: auto; flex: 1; }
+    .prof-hero { text-align: center; margin-bottom: 20px; }
+    .prof-hero .avatar { width: 80px; height: 80px; font-size: 32px; margin: 0 auto 10px; }
+    .card-group { background: var(--panel); border-radius: 14px; overflow: hidden; margin-bottom: 16px; border: 1px solid var(--border); }
+    .set-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 15px; }
+    .set-row:last-child { border-bottom: none; }
+    .set-row:hover { background: rgba(255,255,255,0.03); }
+
+    .gifts-drawer { background: var(--panel); border-top: 1px solid var(--border); padding: 12px; display: none; grid-template-columns: repeat(2, 1fr); gap: 8px; max-height: 220px; overflow-y: auto; }
+    .gift-item { background: var(--input); padding: 10px; border-radius: 10px; text-align: center; cursor: pointer; font-size: 13px; border: 1px solid var(--border); }
+
+    .bottom-nav { display: none; position: fixed; bottom: 12px; left: 16px; right: 16px; height: 56px; background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid var(--border); border-radius: 28px; justify-content: space-around; align-items: center; z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
+    .nav-item { background: none; border: none; color: var(--sub); font-size: 12px; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .nav-item.active { color: var(--accent); }
+
+    @media (max-width: 768px) {
+      .sidebar { width: 100%; border-right: none; }
+      .chat-view { display: none; width: 100%; }
+      body.chat-open .sidebar { display: none; }
+      body.chat-open .chat-view { display: flex; }
+      body.chat-open .bottom-nav { display: none; }
+      .bottom-nav { display: flex; }
+      .back-btn { display: flex !important; }
+    }
+    .back-btn { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="season-canvas"></canvas>
+
+  <div class="app-wrap">
+    <div class="sidebar">
+      <div class="top-bar">
+        <button class="icon-btn" onclick="switchTab('settings')" title="Меню">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <input type="text" class="search-inp" id="global-search" placeholder="Поиск @username или номер..." oninput="doSearch(this.value)">
+      </div>
+
+      <div class="list-area" id="tab-chats">
+        <div id="search-results"></div>
+        <div class="chat-row" onclick="openChat(<%= me.id %>, 'Избранное', '<%= me.anon_number %>')">
+          <div class="avatar">S</div>
+          <div class="chat-meta">
+            <div class="chat-name">Избранное</div>
+            <div class="chat-sub">Сохраненные сообщения</div>
+          </div>
+        </div>
+        <% (users || []).forEach(u => { if(u.id !== me.id) { %>
+          <div class="chat-row" onclick="openChat(<%= u.id %>, '@<%= u.username %>', '<%= u.anon_number %>')">
+            <div class="avatar"><%= u.username[0].toUpperCase() %></div>
+            <div class="chat-meta">
+              <div class="chat-name">@<%= u.username %> <% if(u.is_premium){ %><span class="badge">PRO</span><% } %></div>
+              <div class="chat-sub"><%= u.anon_number %></div>
+            </div>
+          </div>
+        <% } }) %>
+      </div>
+
+      <div class="settings-view" id="tab-settings" style="display:none;">
+        <div class="prof-hero">
+          <div class="avatar"><%= me.username[0].toUpperCase() %></div>
+          <h3>@<%= me.username %> <% if(me.is_premium){ %><span class="badge">PRO</span><% } %></h3>
+          <p style="color:var(--sub); font-size:14px; margin-top:4px;"><%= me.anon_number %> &bull; <%= me.stars %> Stars</p>
+        </div>
+
+        <div class="card-group">
+          <div class="set-row" onclick="openChat(<%= me.id %>, 'Избранное', '<%= me.anon_number %>')">
+            <span>Избранное</span><span style="color:var(--sub)">&rsaquo;</span>
+          </div>
+          <div class="set-row" onclick="buyPremium()">
+            <span>SmartVibe PRO (50 Stars)</span><span style="color:var(--accent)"><%= me.is_premium ? 'Активен' : 'Купить' %></span>
+          </div>
+          <div class="set-row" onclick="toggleTheme()">
+            <span>Тема оформления</span><span style="color:var(--accent)" id="theme-label">Ночная</span>
+          </div>
+          <div class="set-row" onclick="document.getElementById('font-file').click()">
+            <span>Свой шрифт (.ttf)</span><span style="color:var(--accent)">Выбрать</span>
+            <input type="file" id="font-file" accept=".ttf,.otf" style="display:none" onchange="loadCustomFont(this)">
+          </div>
+          <% if (me.is_admin) { %>
+            <div class="set-row" onclick="location.href='/admin'">
+              <span style="color:#ffab40; font-weight:600;">Панель администратора</span><span>&rsaquo;</span>
+            </div>
+          <% } %>
+        </div>
+
+        <div class="card-group">
+          <div class="set-row" onclick="logout()" style="color:#ff5252;">
+            <span>Выйти из аккаунта</span><span>&rsaquo;</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="chat-view">
+      <div class="top-bar">
+        <button class="icon-btn back-btn" onclick="closeChat()">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <div style="flex:1;">
+          <div id="chat-title" style="font-weight:600; font-size:15px;">Выберите чат</div>
+          <div id="chat-sub" style="font-size:12px; color:var(--sub);"></div>
+        </div>
+      </div>
+
+      <div class="messages" id="messages"></div>
+
+      <div class="gifts-drawer" id="gifts-drawer">
+        <% const giftsList = ['Мишка','Ракета','Кристалл','Корона','Кубок','Сердце','Звезда','Космос','Молния','Огонь']; %>
+        <% giftsList.forEach(g => { %>
+          <div class="gift-item" onclick="sendGift('<%= g %>')"><strong><%= g %></strong><br><small style="color:var(--sub)">25 Stars</small></div>
+        <% }) %>
+      </div>
+
+      <div class="input-bar" id="input-bar" style="display:none;">
+        <button class="icon-btn" onclick="toggleGifts()" title="Подарок">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/></svg>
+        </button>
+        <input type="text" class="msg-inp" id="msg-inp" placeholder="Сообщение..." onkeypress="if(event.key==='Enter') sendMsg()">
+        <button class="send-btn" onclick="sendMsg()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-nav">
+    <button class="nav-item active" id="nav-chats" onclick="switchTab('chats')">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>Чаты</span>
+    </button>
+    <button class="nav-item" id="nav-settings" onclick="switchTab('settings')">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Настройки</span>
+    </button>
+  </div>
+
+  <script>
+    const socket = io();
+    const myId = <%= me.id %>;
+    let targetId = null;
+
+    localStorage.setItem('sv_uid', myId);
+    socket.emit('join', myId);
+
+    function switchTab(t) {
+      document.getElementById('tab-chats').style.display = t === 'chats' ? 'block' : 'none';
+      document.getElementById('tab-settings').style.display = t === 'settings' ? 'block' : 'none';
+      document.getElementById('nav-chats').classList.toggle('active', t === 'chats');
+      document.getElementById('nav-settings').classList.toggle('active', t === 'settings');
+    }
+
+    function toggleTheme() {
+      const isLight = document.body.classList.toggle('theme-light');
+      document.getElementById('theme-label').innerText = isLight ? 'Светлая' : 'Ночная';
+      localStorage.setItem('sv_theme', isLight ? 'light' : 'dark');
+    }
+    if (localStorage.getItem('sv_theme') === 'light') toggleTheme();
+
+    function loadCustomFont(inp) {
+      const file = inp.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const style = document.createElement('style');
+        style.innerHTML = `@font-face { font-family: 'CustomSV'; src: url('${reader.result}'); } * { font-family: 'CustomSV', sans-serif !important; }`;
+        document.head.appendChild(style);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    let searchTimer;
+    function doSearch(q) {
+      clearTimeout(searchTimer);
+      const box = document.getElementById('search-results');
+      if (!q.trim()) { box.innerHTML = ''; return; }
+      searchTimer = setTimeout(async () => {
+        const res = await fetch('/api/search?q=' + encodeURIComponent(q));
+        const list = await res.json();
+        box.innerHTML = list.map(u => `
+          <div class="chat-row" style="background:rgba(51,144,236,0.08)" onclick="openChat(${u.id}, '@${u.username}', '${u.anon_number}')">
+            <div class="avatar">${u.username[0].toUpperCase()}</div>
+            <div class="chat-meta">
+              <div class="chat-name">@${u.username} <span class="badge">Найден</span></div>
+              <div class="chat-sub">${u.anon_number}</div>
+            </div>
+          </div>
+        `).join('');
+      }, 250);
+    }
+
+    async function openChat(id, name, num) {
+      targetId = id;
+      document.body.classList.add('chat-open');
+      document.getElementById('chat-title').innerText = name;
+      document.getElementById('chat-sub').innerText = num;
+      document.getElementById('input-bar').style.display = 'flex';
+      const res = await fetch('/api/chat/' + id);
+      const data = await res.json();
+      const box = document.getElementById('messages');
+      box.innerHTML = '';
+      (data.messages || []).forEach(renderMsg);
+    }
+
+    function closeChat() {
+      document.body.classList.remove('chat-open');
+      targetId = null;
+    }
+
+    function renderMsg(m) {
+      const box = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = 'msg' + (m.sender_id === myId ? ' mine' : '');
+      if (m.gift_icon) {
+        div.innerHTML = `<div class="gift-box"><strong>Подарок: ${m.text}</strong></div>`;
+      } else {
+        div.innerText = m.text;
       }
-      req.session.save(() => res.redirect('/chat'));
-    } else {
-      res.render('auth', { error: 'Неверный логин или пароль' });
-    }
-  } catch (e) {
-    res.render('auth', { error: 'Ошибка входа: ' + e.message });
-  }
-});
-
-app.get('/logout', (req, res) => {
-  req.session.destroy(() => {
-    res.redirect('/');
-  });
-});
-
-app.get('/chat', async (req, res) => {
-  try {
-    if (!req.session || !req.session.userId) return res.redirect('/');
-    const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
-    if (meRes.rows.length === 0) {
-      return req.session.destroy(() => res.redirect('/'));
-    }
-    const me = meRes.rows[0];
-    if (me.username.toLowerCase() === SUPER_ADMIN && !me.is_admin) {
-      await pool.query('UPDATE users SET is_admin = TRUE WHERE id = $1', [me.id]);
-      me.is_admin = true;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
     }
 
-    const contactsRes = await pool.query(
-      `SELECT DISTINCT u.id, u.username, u.anon_number, u.is_premium
-       FROM users u
-       JOIN messages m ON (u.id = m.sender_id OR u.id = m.receiver_id)
-       WHERE (m.sender_id = $1 OR m.receiver_id = $1) AND u.id != $1`,
-      [me.id]
-    );
-    const giftsRes = await pool.query('SELECT * FROM user_gifts WHERE user_id = $1', [me.id]);
+    function sendMsg() {
+      const inp = document.getElementById('msg-inp');
+      if (!inp.value.trim() || !targetId) return;
+      socket.emit('send_message', { senderId: myId, receiverId: targetId, text: inp.value });
+      inp.value = '';
+    }
 
-    res.render('app', {
-      me: me,
-      users: contactsRes.rows || [],
-      myGifts: giftsRes.rows || []
+    function toggleGifts() {
+      const d = document.getElementById('gifts-drawer');
+      d.style.display = d.style.display === 'grid' ? 'none' : 'grid';
+    }
+
+    function sendGift(name) {
+      if (!targetId) return;
+      socket.emit('send_gift', { senderId: myId, receiverId: targetId, giftName: name, giftIcon: 'GIFT', price: 25 });
+      toggleGifts();
+    }
+
+    async function buyPremium() {
+      const res = await fetch('/api/buy-premium', { method: 'POST' });
+      const d = await res.json();
+      if (d.success) location.reload();
+      else alert(d.message || 'Недостаточно Stars');
+    }
+
+    function logout() {
+      localStorage.removeItem('sv_uid');
+      localStorage.removeItem('sv_auto_u');
+      localStorage.removeItem('sv_auto_p');
+      location.href = '/logout';
+    }
+
+    socket.on('new_message', (m) => {
+      if (m.sender_id === targetId || m.receiver_id === targetId) renderMsg(m);
     });
-  } catch (e) {
-    console.error(e);
-    res.status(500).send('Ошибка сервера: ' + e.message);
-  }
-});
 
-app.get('/api/search', async (req, res) => {
-  try {
-    if (!req.session || !req.session.userId) return res.status(401).json([]);
-    const raw = (req.query.q || '').trim().toLowerCase().replace('@', '');
-    if (!raw) return res.json([]);
-    const digits = raw.replace(/[^0-9]/g, '');
-
-    let result;
-    if (digits.length >= 4) {
-      result = await pool.query(
-        `SELECT id, username, anon_number, is_premium FROM users 
-         WHERE id != $1 AND (LOWER(username) LIKE $2 OR REGEXP_REPLACE(anon_number, '[^0-9]', '', 'g') LIKE $3)
-         LIMIT 15`,
-        [req.session.userId, `%${raw}%`, `%${digits}%`]
-      );
-    } else {
-      result = await pool.query(
-        `SELECT id, username, anon_number, is_premium FROM users 
-         WHERE id != $1 AND LOWER(username) LIKE $2
-         LIMIT 15`,
-        [req.session.userId, `%${raw}%`]
-      );
-    }
-    res.json(result.rows || []);
-  } catch (e) {
-    res.json([]);
-  }
-});
-
-app.get('/api/chat/:targetId', async (req, res) => {
-  try {
-    if (!req.session || !req.session.userId) return res.status(401).end();
-    const meId = req.session.userId;
-    const targetId = req.params.targetId;
-    const msgs = await pool.query(
-      `SELECT * FROM messages 
-       WHERE (sender_id = $1 AND receiver_id = $2) OR (sender_id = $2 AND receiver_id = $1) 
-       ORDER BY created_at ASC`,
-      [meId, targetId]
-    );
-    const gifts = await pool.query('SELECT * FROM user_gifts WHERE user_id = $1', [targetId]);
-    res.json({ messages: msgs.rows || [], gifts: gifts.rows || [] });
-  } catch (e) {
-    res.json({ messages: [], gifts: [] });
-  }
-});
-
-app.post('/api/buy-premium', async (req, res) => {
-  try {
-    if (!req.session || !req.session.userId) return res.status(401).end();
-    const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
-    const me = meRes.rows[0];
-    if (me && me.stars >= 50 && !me.is_premium) {
-      await pool.query('UPDATE users SET stars = stars - 50, is_premium = TRUE WHERE id = $1', [me.id]);
-      return res.json({ success: true });
-    }
-    res.json({ success: false, message: 'Нужно 50 Stars' });
-  } catch (e) {
-    res.json({ success: false, message: 'Ошибка' });
-  }
-});
-
-app.get('/admin', async (req, res) => {
-  try {
-    if (!req.session || !req.session.userId) return res.redirect('/');
-    const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
-    const me = meRes.rows[0];
-    if (!me || (!me.is_admin && me.username.toLowerCase() !== SUPER_ADMIN)) {
-      return res.status(403).send('Доступ запрещен');
-    }
-    const allUsers = await pool.query('SELECT id, username, anon_number, stars, is_premium, is_admin FROM users ORDER BY id ASC');
-    res.render('admin', { me, users: allUsers.rows, msg: null });
-  } catch (e) {
-    res.status(500).send('Ошибка админки');
-  }
-});
-
-app.post('/admin/action', async (req, res) => {
-  try {
-    if (!req.session || !req.session.userId) return res.redirect('/');
-    const meRes = await pool.query('SELECT * FROM users WHERE id = $1', [req.session.userId]);
-    const me = meRes.rows[0];
-    if (!me || (!me.is_admin && me.username.toLowerCase() !== SUPER_ADMIN)) return res.status(403).end();
-
-    const targetUsername = (req.body.username || '').trim().toLowerCase().replace('@', '');
-    const { action } = req.body;
-
-    if (action === 'make_admin') {
-      await pool.query('UPDATE users SET is_admin = TRUE WHERE LOWER(username) = $1', [targetUsername]);
-    } else if (action === 'remove_admin' && targetUsername !== SUPER_ADMIN) {
-      await pool.query('UPDATE users SET is_admin = FALSE WHERE LOWER(username) = $1', [targetUsername]);
-    } else if (action === 'give_stars') {
-      await pool.query('UPDATE users SET stars = stars + 1000 WHERE LOWER(username) = $1', [targetUsername]);
-    } else if (action === 'give_premium') {
-      await pool.query('UPDATE users SET is_premium = TRUE WHERE LOWER(username) = $1', [targetUsername]);
-    } else if (action === 'remove_premium') {
-      await pool.query('UPDATE users SET is_premium = FALSE WHERE LOWER(username) = $1', [targetUsername]);
-    }
-    res.redirect('/admin');
-  } catch (e) {
-    res.redirect('/admin');
-  }
-});
-
-io.on('connection', (socket) => {
-  socket.on('join', (userId) => socket.join(`user_${userId}`));
-
-  socket.on('send_message', async (data) => {
-    try {
-      const { senderId, receiverId, text, fileData, fileName } = data;
-      const saved = await pool.query(
-        'INSERT INTO messages (sender_id, receiver_id, text, file_data, file_name) VALUES ($1, $2, $3, $4, $5) RETURNING *',
-        [senderId, receiverId, text || '', fileData || null, fileName || null]
-      );
-      io.to(`user_${receiverId}`).to(`user_${senderId}`).emit('new_message', saved.rows[0]);
-    } catch (e) {
-      console.error(e);
-    }
-  });
-
-  socket.on('send_gift', async (data) => {
-    try {
-      const { senderId, receiverId, giftName, giftIcon, price } = data;
-      const senderRes = await pool.query('SELECT * FROM users WHERE id = $1', [senderId]);
-      const sender = senderRes.rows[0];
-
-      if (sender && sender.stars >= price) {
-        await pool.query('UPDATE users SET stars = stars - $1 WHERE id = $2', [price, senderId]);
-        await pool.query(
-          'INSERT INTO user_gifts (user_id, from_username, gift_name, gift_icon) VALUES ($1, $2, $3, $4)',
-          [receiverId, sender.username, giftName, giftIcon]
-        );
-        const saved = await pool.query(
-          'INSERT INTO messages (sender_id, receiver_id, text, gift_icon) VALUES ($1, $2, $3, $4) RETURNING *',
-          [senderId, receiverId, `Подарок: ${giftName}`, giftIcon]
-        );
-        io.to(`user_${receiverId}`).to(`user_${senderId}`).emit('new_message', saved.rows[0]);
+    (function initSeason() {
+      const month = new Date().getMonth();
+      const canvas = document.getElementById('season-canvas');
+      const ctx = canvas.getContext('2d');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const isWinter = (month >= 10 || month <= 5);
+      const isAutumn = (month === 8 || month === 9);
+      const items = Array.from({ length: 28 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: 2 + Math.random() * 3,
+        s: 0.6 + Math.random() * 1.2
+      }));
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = isWinter ? 'rgba(255,255,255,0.6)' : (isAutumn ? 'rgba(255,140,0,0.5)' : 'rgba(255,220,100,0.35)');
+        items.forEach(p => {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          p.y += p.s;
+          if (p.y > canvas.height) { p.y = -5; p.x = Math.random() * canvas.width; }
+        });
+        requestAnimationFrame(draw);
       }
-    } catch (e) {
-      console.error(e);
-    }
-  });
-});
-
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+      draw();
+    })();
+  </script>
+</body>
+</html>

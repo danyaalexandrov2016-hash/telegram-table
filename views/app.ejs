@@ -7,486 +7,342 @@
   <script src="/socket.io/socket.io.js"></script>
   <style>
     :root {
-      --bg-main: #0f1621;
-      --bg-card: #17212b;
-      --bg-glass: rgba(23, 33, 43, 0.78);
-      --border-glass: rgba(255, 255, 255, 0.09);
+      --bg: #0f1621;
+      --panel: #17212b;
+      --glass: rgba(23, 33, 43, 0.80);
+      --border: rgba(255, 255, 255, 0.08);
+      --input: #242f3d;
       --accent: #3390ec;
-      --accent-soft: rgba(51, 144, 236, 0.16);
-      --msg-mine: #2b5278;
-      --msg-other: #182533;
+      --msg-in: #182533;
       --text: #ffffff;
-      --text-sub: #8b9bb4;
+      --sub: #8b9bb4;
     }
     body.theme-light {
-      --bg-main: #f4f4f5;
-      --bg-card: #ffffff;
-      --bg-glass: rgba(255, 255, 255, 0.82);
-      --border-glass: rgba(0, 0, 0, 0.08);
+      --bg: #f4f4f5;
+      --panel: #ffffff;
+      --glass: rgba(255, 255, 255, 0.85);
+      --border: rgba(0, 0, 0, 0.08);
+      --input: #efeff4;
       --accent: #3390ec;
-      --accent-soft: rgba(51, 144, 236, 0.12);
-      --msg-mine: #eeffde;
-      --msg-other: #ffffff;
+      --msg-in: #ffffff;
       --text: #000000;
-      --text-sub: #707579;
+      --sub: #707579;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: var(--custom-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif); -webkit-tap-highlight-color: transparent; }
-    body { background: var(--bg-main); color: var(--text); height: 100vh; height: 100dvh; overflow: hidden; display: flex; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+    #season-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 999; }
 
-    #season-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9999; }
+    .app-wrap { display: flex; flex: 1; height: 100%; width: 100%; overflow: hidden; }
+    .sidebar { width: 340px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; height: 100%; }
+    .top-bar { padding: 12px 14px; background: var(--glass); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+    .icon-btn { background: none; border: none; color: var(--text); cursor: pointer; padding: 6px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+    .icon-btn:hover { background: var(--input); }
+    .search-inp { flex: 1; background: var(--input); border: none; color: var(--text); padding: 9px 14px; border-radius: 20px; outline: none; font-size: 14px; }
 
-    .app-shell { display: flex; width: 100%; height: 100%; position: relative; }
-    .sidebar { width: 340px; background: var(--bg-card); border-right: 1px solid var(--border-glass); display: flex; flex-direction: column; height: 100%; z-index: 10; }
-    .chat-area { flex: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg-main); position: relative; }
+    .list-area { flex: 1; overflow-y: auto; padding-bottom: 75px; }
+    .chat-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .chat-row:hover, .chat-row.active { background: rgba(51, 144, 236, 0.14); }
+    .avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 18px; flex-shrink: 0; }
+    .chat-meta { flex: 1; min-width: 0; }
+    .chat-name { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+    .chat-sub { font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+    .badge { background: var(--accent); color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 6px; font-weight: bold; }
 
-    .glass-bar {
-      background: var(--bg-glass);
-      backdrop-filter: blur(22px) saturate(180%);
-      -webkit-backdrop-filter: blur(22px) saturate(180%);
-      border-bottom: 1px solid var(--border-glass);
-    }
+    .chat-view { flex: 1; display: flex; flex-direction: column; height: 100%; background: var(--bg); }
+    .messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+    .msg { max-width: 75%; padding: 10px 14px; border-radius: 14px; background: var(--msg-in); align-self: flex-start; font-size: 15px; line-height: 1.35; word-wrap: break-word; box-shadow: 0 1px 2px rgba(0,0,0,0.15); }
+    .msg.mine { background: var(--accent); color: #fff; align-self: flex-end; }
+    .gift-box { text-align: center; padding: 8px; }
+    .input-bar { padding: 10px 12px; background: var(--glass); backdrop-filter: blur(16px); border-top: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+    .msg-inp { flex: 1; background: var(--input); border: none; color: var(--text); padding: 10px 14px; border-radius: 20px; outline: none; font-size: 15px; }
+    .send-btn { background: var(--accent); color: #fff; border: none; width: 38px; height: 38px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 
-    .top-bar { padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
-    .icon-btn { width: 38px; height: 38px; border-radius: 50%; border: none; background: transparent; color: var(--text); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
-    .icon-btn:active { background: var(--accent-soft); }
-    .search-input { flex: 1; height: 38px; border-radius: 19px; border: 1px solid var(--border-glass); background: rgba(128,128,128,0.12); color: var(--text); padding: 0 14px; font-size: 14px; outline: none; }
+    .settings-view { padding: 20px 16px 85px; overflow-y: auto; flex: 1; }
+    .prof-hero { text-align: center; margin-bottom: 20px; }
+    .prof-hero .avatar { width: 80px; height: 80px; font-size: 32px; margin: 0 auto 10px; }
+    .card-group { background: var(--panel); border-radius: 14px; overflow: hidden; margin-bottom: 16px; border: 1px solid var(--border); }
+    .set-row { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 15px; }
+    .set-row:last-child { border-bottom: none; }
+    .set-row:hover { background: rgba(255,255,255,0.03); }
 
-    .tab-view { flex: 1; overflow-y: auto; padding-bottom: 84px; }
-    .chat-row { display: flex; align-items: center; gap: 12px; padding: 11px 16px; cursor: pointer; border-bottom: 1px solid var(--border-glass); transition: background 0.15s; }
-    .chat-row:hover, .chat-row.active { background: var(--accent-soft); }
-    .avatar { width: 46px; height: 46px; border-radius: 50%; background: linear-gradient(135deg, #3390ec, #1c64b0); color: #fff; font-weight: 700; font-size: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .avatar.saved { background: linear-gradient(135deg, #4facfe, #00f2fe); }
-    .row-info { flex: 1; min-width: 0; }
-    .row-title { font-weight: 600; font-size: 15px; display: flex; align-items: center; gap: 6px; }
-    .row-sub { font-size: 13px; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
-    .badge-pro { background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; letter-spacing: 0.4px; }
+    .gifts-drawer { background: var(--panel); border-top: 1px solid var(--border); padding: 12px; display: none; grid-template-columns: repeat(2, 1fr); gap: 8px; max-height: 220px; overflow-y: auto; }
+    .gift-item { background: var(--input); padding: 10px; border-radius: 10px; text-align: center; cursor: pointer; font-size: 13px; border: 1px solid var(--border); }
 
-    .tg-settings-header { display: flex; flex-direction: column; align-items: center; padding: 24px 16px 18px; }
-    .tg-avatar-lg { width: 82px; height: 82px; border-radius: 50%; background: linear-gradient(135deg, #3390ec, #5b46e8); color: #fff; font-size: 32px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; box-shadow: 0 8px 24px rgba(51, 144, 236, 0.3); }
-    .tg-name { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
-    .tg-sub { font-size: 14px; color: var(--text-sub); margin-top: 4px; }
-    .tg-group { background: var(--bg-card); margin: 10px 14px; border-radius: 14px; overflow: hidden; border: 1px solid var(--border-glass); }
-    .tg-item { display: flex; align-items: center; gap: 14px; padding: 13px 16px; border-bottom: 1px solid var(--border-glass); cursor: pointer; }
-    .tg-item:last-child { border-bottom: none; }
-    .tg-item:active { background: var(--accent-soft); }
-    .tg-icon { width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; }
-    .tg-label { flex: 1; font-size: 15px; font-weight: 500; }
-    .tg-val { font-size: 13px; color: var(--text-sub); }
-
-    .gifts-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px 14px; }
-    .gift-tile { background: var(--bg-card); border: 1px solid var(--border-glass); border-radius: 12px; padding: 12px 6px; text-align: center; }
-    .gift-tile svg { width: 32px; height: 32px; color: var(--accent); margin-bottom: 4px; }
-    .gift-tile-name { font-size: 12px; font-weight: 600; }
-    .gift-tile-from { font-size: 10px; color: var(--text-sub); }
-
-    .chat-header { padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
-    .back-btn { display: none; }
-    .messages-box { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-    .msg { max-width: 76%; padding: 9px 13px; border-radius: 16px; background: var(--msg-other); align-self: flex-start; font-size: 15px; line-height: 1.38; word-wrap: break-word; border: 1px solid var(--border-glass); }
-    .msg.mine { background: var(--msg-mine); align-self: flex-end; border-bottom-right-radius: 4px; }
-    .msg:not(.mine) { border-bottom-left-radius: 4px; }
-    .msg-gift { background: linear-gradient(135deg, rgba(51,144,236,0.22), rgba(108,60,233,0.22)); border: 1px solid rgba(51,144,236,0.4); border-radius: 16px; padding: 14px; text-align: center; }
-    .msg-gift svg { width: 44px; height: 44px; color: var(--accent); margin-bottom: 6px; }
-
-    .composer { padding: 8px 12px; display: flex; align-items: center; gap: 8px; background: var(--bg-glass); backdrop-filter: blur(22px); border-top: 1px solid var(--border-glass); }
-    .composer input[type="text"] { flex: 1; height: 40px; border-radius: 20px; border: 1px solid var(--border-glass); background: rgba(128,128,128,0.12); color: var(--text); padding: 0 15px; font-size: 15px; outline: none; }
-    .send-btn { width: 40px; height: 40px; border-radius: 50%; border: none; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
-
-    .gift-drawer { display: none; padding: 12px; background: var(--bg-card); border-top: 1px solid var(--border-glass); max-height: 230px; overflow-y: auto; }
-    .gift-shop-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .shop-card { background: rgba(128,128,128,0.08); border: 1px solid var(--border-glass); border-radius: 12px; padding: 10px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
-    .shop-card:active { background: var(--accent-soft); }
-
-    .bottom-nav {
-      display: none;
-      position: fixed; bottom: 12px; left: 14px; right: 14px; height: 62px;
-      border-radius: 24px;
-      background: var(--bg-glass);
-      backdrop-filter: blur(26px) saturate(200%);
-      -webkit-backdrop-filter: blur(26px) saturate(200%);
-      border: 1px solid var(--border-glass);
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-      z-index: 50;
-      justify-content: space-around; align-items: center;
-    }
-    .nav-tab { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--text-sub); font-size: 11px; font-weight: 600; cursor: pointer; border-radius: 20px; transition: 0.2s; }
-    .nav-tab.active { color: var(--accent); }
-
-    .drawer-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 100; }
-    .drawer-panel { width: 275px; height: 100%; background: var(--bg-card); padding: 20px 14px; display: flex; flex-direction: column; border-right: 1px solid var(--border-glass); }
-
-    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 200; align-items: center; justify-content: center; padding: 16px; }
-    .modal-card { width: 100%; max-width: 340px; background: var(--bg-card); border: 1px solid var(--border-glass); border-radius: 18px; padding: 20px; }
-    .btn-full { width: 100%; padding: 12px; border-radius: 12px; border: none; background: var(--accent); color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; margin-top: 8px; }
-    .btn-sec { background: rgba(128,128,128,0.16); color: var(--text); }
-
-    .empty-state { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-sub); font-size: 14px; }
+    .bottom-nav { display: none; position: fixed; bottom: 12px; left: 16px; right: 16px; height: 56px; background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid var(--border); border-radius: 28px; justify-content: space-around; align-items: center; z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
+    .nav-item { background: none; border: none; color: var(--sub); font-size: 12px; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .nav-item.active { color: var(--accent); }
 
     @media (max-width: 768px) {
       .sidebar { width: 100%; border-right: none; }
-      .chat-area { display: none; position: fixed; inset: 0; z-index: 80; width: 100%; }
-      body.chat-open .chat-area { display: flex; }
-      body.chat-open .bottom-nav { display: none !important; }
+      .chat-view { display: none; width: 100%; }
+      body.chat-open .sidebar { display: none; }
+      body.chat-open .chat-view { display: flex; }
+      body.chat-open .bottom-nav { display: none; }
       .bottom-nav { display: flex; }
-      .back-btn { display: flex; }
+      .back-btn { display: flex !important; }
     }
+    .back-btn { display: none; }
   </style>
 </head>
 <body>
   <canvas id="season-canvas"></canvas>
 
-  <div class="drawer-backdrop" id="drawer-bg" onclick="if(event.target===this) toggleDrawer(false)">
-    <div class="drawer-panel">
-      <div class="avatar" style="width:56px;height:56px;font-size:22px;margin-bottom:12px;"><%= me.username.charAt(0).toUpperCase() %></div>
-      <div style="font-weight:700;font-size:17px;">@<%= me.username %> <% if(me.is_premium){ %><span class="badge-pro">PRO</span><% } %></div>
-      <div style="font-size:13px;color:var(--text-sub);margin:4px 0 16px;"><%= me.anon_number %></div>
-      <div class="tg-item" onclick="toggleDrawer(false); openChat(<%= me.id %>, 'Избранное', '<%= me.anon_number %>', true)">
-        <span class="tg-label">Избранное</span>
-      </div>
-      <div class="tg-item" onclick="toggleDrawer(false); switchTab('settings')">
-        <span class="tg-label">Настройки</span>
-      </div>
-      <% if (me.is_admin) { %>
-        <div class="tg-item" onclick="location.href='/admin'">
-          <span class="tg-label" style="color:var(--accent);">Админ-панель</span>
-        </div>
-      <% } %>
-      <div style="flex:1;"></div>
-      <div class="tg-item" onclick="logoutApp()">
-        <span class="tg-label" style="color:#ff5252;">Выйти из аккаунта</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal-bg" id="theme-modal" onclick="if(event.target===this) closeModal('theme-modal')">
-    <div class="modal-card">
-      <h3 style="margin-bottom:12px;">Оформление и шрифт</h3>
-      <button class="btn-full" onclick="setTheme('dark')">Тёмная тема Telegram</button>
-      <button class="btn-full btn-sec" onclick="setTheme('light')">Светлая дневная тема</button>
-      <hr style="border:none;border-top:1px solid var(--border-glass);margin:14px 0;">
-      <div style="font-size:13px;color:var(--text-sub);margin-bottom:6px;">Загрузить свой шрифт (.ttf / .otf):</div>
-      <input type="file" id="ttf-upload" accept=".ttf,.otf" style="font-size:13px;color:var(--text);width:100%;" onchange="applyCustomFont()">
-      <button class="btn-full btn-sec" style="margin-top:10px;" onclick="resetFont()">Сбросить шрифт</button>
-      <button class="btn-full btn-sec" onclick="closeModal('theme-modal')">Закрыть</button>
-    </div>
-  </div>
-
-  <div class="app-shell">
+  <div class="app-wrap">
     <div class="sidebar">
-      <div class="top-bar glass-bar">
-        <button class="icon-btn" onclick="toggleDrawer(true)" aria-label="Меню">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      <div class="top-bar">
+        <button class="icon-btn" onclick="switchTab('settings')" title="Меню">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </button>
-        <input type="text" class="search-input" id="global-search" placeholder="Найти по @username или номеру..." oninput="handleSearch()">
+        <input type="text" class="search-inp" id="global-search" placeholder="Поиск @username или номер..." oninput="doSearch(this.value)">
       </div>
 
-      <div class="tab-view" id="view-chats">
+      <div class="list-area" id="tab-chats">
         <div id="search-results"></div>
-        <div class="chat-row" onclick="openChat(<%= me.id %>, 'Избранное', '<%= me.anon_number %>', true)">
-          <div class="avatar saved">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-          </div>
-          <div class="row-info">
-            <div class="row-title">Избранное</div>
-            <div class="row-sub">Личное облако заметок и файлов</div>
+        <div class="chat-row" onclick="openChat(<%= me.id %>, 'Избранное', '<%= me.anon_number %>')">
+          <div class="avatar">S</div>
+          <div class="chat-meta">
+            <div class="chat-name">Избранное</div>
+            <div class="chat-sub">Сохраненные сообщения</div>
           </div>
         </div>
-        <% users.forEach(u => { if(u.id !== me.id) { %>
-          <div class="chat-row" onclick="openChat(<%= u.id %>, '@<%= u.username %>', '<%= u.anon_number %>', false)">
-            <div class="avatar"><%= u.username.charAt(0).toUpperCase() %></div>
-            <div class="row-info">
-              <div class="row-title">@<%= u.username %> <% if(u.is_premium){ %><span class="badge-pro">PRO</span><% } %></div>
-              <div class="row-sub"><%= u.anon_number %></div>
+        <% (users || []).forEach(u => { if(u.id !== me.id) { %>
+          <div class="chat-row" onclick="openChat(<%= u.id %>, '@<%= u.username %>', '<%= u.anon_number %>')">
+            <div class="avatar"><%= u.username[0].toUpperCase() %></div>
+            <div class="chat-meta">
+              <div class="chat-name">@<%= u.username %> <% if(u.is_premium){ %><span class="badge">PRO</span><% } %></div>
+              <div class="chat-sub"><%= u.anon_number %></div>
             </div>
           </div>
         <% } }) %>
       </div>
 
-      <div class="tab-view" id="view-settings" style="display:none;">
-        <div class="tg-settings-header">
-          <div class="tg-avatar-lg"><%= me.username.charAt(0).toUpperCase() %></div>
-          <div class="tg-name">@<%= me.username %> <% if(me.is_premium){ %><span class="badge-pro">PRO</span><% } %></div>
-          <div class="tg-sub"><%= me.anon_number %> • Баланс: <%= me.stars %> Stars</div>
+      <div class="settings-view" id="tab-settings" style="display:none;">
+        <div class="prof-hero">
+          <div class="avatar"><%= me.username[0].toUpperCase() %></div>
+          <h3>@<%= me.username %> <% if(me.is_premium){ %><span class="badge">PRO</span><% } %></h3>
+          <p style="color:var(--sub); font-size:14px; margin-top:4px;"><%= me.anon_number %> &bull; <%= me.stars %> Stars</p>
         </div>
 
-        <div class="tg-group">
-          <div class="tg-item" onclick="openChat(<%= me.id %>, 'Избранное', '<%= me.anon_number %>', true)">
-            <div class="tg-icon" style="background:#3390ec;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></div>
-            <span class="tg-label">Избранное</span>
+        <div class="card-group">
+          <div class="set-row" onclick="openChat(<%= me.id %>, 'Избранное', '<%= me.anon_number %>')">
+            <span>Избранное</span><span style="color:var(--sub)">&rsaquo;</span>
           </div>
-          <div class="tg-item" onclick="openModal('theme-modal')">
-            <div class="tg-icon" style="background:#ff9500;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/></svg></div>
-            <span class="tg-label">Оформление и шрифт</span>
-            <span class="tg-val">Темы / TTF</span>
+          <div class="set-row" onclick="buyPremium()">
+            <span>SmartVibe PRO (50 Stars)</span><span style="color:var(--accent)"><%= me.is_premium ? 'Активен' : 'Купить' %></span>
           </div>
-          <div class="tg-item" onclick="buyPremium()">
-            <div class="tg-icon" style="background:#8e44ad;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></div>
-            <span class="tg-label">SmartVibe PRO</span>
-            <span class="tg-val"><%= me.is_premium ? 'Активен' : '50 Stars' %></span>
+          <div class="set-row" onclick="toggleTheme()">
+            <span>Тема оформления</span><span style="color:var(--accent)" id="theme-label">Ночная</span>
           </div>
-        </div>
-
-        <div class="tg-group">
-          <div class="tg-item" onclick="alert('Уведомления и звуки включены')">
-            <div class="tg-icon" style="background:#ff3b30;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/></svg></div>
-            <span class="tg-label">Уведомления и звуки</span>
-          </div>
-          <div class="tg-item" onclick="alert('Ваш номер и сессия защищены паролем')">
-            <div class="tg-icon" style="background:#34c759;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
-            <span class="tg-label">Конфиденциальность</span>
+          <div class="set-row" onclick="document.getElementById('font-file').click()">
+            <span>Свой шрифт (.ttf)</span><span style="color:var(--accent)">Выбрать</span>
+            <input type="file" id="font-file" accept=".ttf,.otf" style="display:none" onchange="loadCustomFont(this)">
           </div>
           <% if (me.is_admin) { %>
-            <div class="tg-item" onclick="location.href='/admin'">
-              <div class="tg-icon" style="background:#f39c12;"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/></svg></div>
-              <span class="tg-label">Панель администратора</span>
+            <div class="set-row" onclick="location.href='/admin'">
+              <span style="color:#ffab40; font-weight:600;">Панель администратора</span><span>&rsaquo;</span>
             </div>
           <% } %>
         </div>
 
-        <div style="padding: 8px 16px; font-weight: 700; font-size: 14px; color: var(--text-sub);">Мои подарки (<%= myGifts.length %>)</div>
-        <div class="gifts-grid">
-          <% myGifts.forEach(g => { %>
-            <div class="gift-tile">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/></svg>
-              <div class="gift-tile-name"><%= g.gift_name %></div>
-              <div class="gift-tile-from">от @<%= g.from_username %></div>
-            </div>
-          <% }) %>
+        <div class="card-group">
+          <div class="set-row" onclick="logout()" style="color:#ff5252;">
+            <span>Выйти из аккаунта</span><span>&rsaquo;</span>
+          </div>
         </div>
       </div>
     </div>
 
-    <div class="chat-area">
-      <div class="chat-header glass-bar">
-        <button class="icon-btn back-btn" onclick="closeChat()" aria-label="Назад">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+    <div class="chat-view">
+      <div class="top-bar">
+        <button class="icon-btn back-btn" onclick="closeChat()">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
         </button>
-        <div class="avatar" id="hdr-avatar" style="width:38px;height:38px;font-size:15px;">S</div>
-        <div class="row-info">
-          <div class="row-title" id="hdr-title">SmartVibe</div>
-          <div class="row-sub" id="hdr-sub">Выберите диалог</div>
+        <div style="flex:1;">
+          <div id="chat-title" style="font-weight:600; font-size:15px;">Выберите чат</div>
+          <div id="chat-sub" style="font-size:12px; color:var(--sub);"></div>
         </div>
       </div>
 
-      <div class="empty-state" id="empty-chat">Выберите чат или найдите пользователя через поиск</div>
-      <div class="messages-box" id="messages-box" style="display:none;"></div>
+      <div class="messages" id="messages"></div>
 
-      <div class="gift-drawer" id="gift-drawer">
-        <div style="font-size:13px;font-weight:700;margin-bottom:8px;">Каталог подарков (любой за 25 Stars):</div>
-        <div class="gift-shop-grid" id="gift-shop-grid"></div>
+      <div class="gifts-drawer" id="gifts-drawer">
+        <% const giftsList = ['Мишка','Ракета','Кристалл','Корона','Кубок','Сердце','Звезда','Космос','Молния','Огонь']; %>
+        <% giftsList.forEach(g => { %>
+          <div class="gift-item" onclick="sendGift('<%= g %>')">
+            <strong><%= g %></strong><br><span style="color:var(--sub)">25 Stars</span>
+          </div>
+        <% }) %>
       </div>
 
-      <div class="composer" id="composer" style="display:none;">
-        <input type="file" id="file-picker" style="display:none;" onchange="sendFile()">
-        <button class="icon-btn" onclick="document.getElementById('file-picker').click()" title="Файл">
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
-        </button>
+      <div class="input-bar" id="input-bar" style="display:none;">
         <button class="icon-btn" onclick="toggleGifts()" title="Подарок">
-          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/></svg>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
         </button>
-        <input type="text" id="msg-text" placeholder="Сообщение..." onkeypress="if(event.key==='Enter') sendMessage()">
-        <button class="send-btn" onclick="sendMessage()">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        <input type="text" class="msg-inp" id="msg-inp" placeholder="Сообщение..." onkeypress="if(event.key==='Enter') sendMsg()">
+        <button class="send-btn" onclick="sendMsg()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
       </div>
     </div>
   </div>
 
   <div class="bottom-nav">
-    <div class="nav-tab active" id="nav-chats" onclick="switchTab('chats')">
+    <button class="nav-item active" id="nav-chats" onclick="switchTab('chats')">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       <span>Чаты</span>
-    </div>
-    <div class="nav-tab" id="nav-settings" onclick="switchTab('settings')">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <button class="nav-item" id="nav-settings" onclick="switchTab('settings')">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       <span>Настройки</span>
-    </div>
+    </button>
   </div>
 
   <script>
     const socket = io();
     const myId = <%= me.id %>;
-    let activeTargetId = null;
+    let targetId = null;
 
-    localStorage.setItem('sv_uid', '<%= me.id %>');
-    localStorage.setItem('sv_user', '<%= me.username %>');
+    localStorage.setItem('sv_uid', myId);
+    socket.emit('join', myId);
 
-    const GIFTS = [
-      'Хрустальный шар', 'Золотая звезда', 'Неоновый куб', 'Космический маяк', 'Серебряный щит',
-      'Ледяной кристалл', 'Огненный феникс', 'Кибер-шлем', 'Алмазное сердце', 'Корона создателя'
-    ];
-    document.getElementById('gift-shop-grid').innerHTML = GIFTS.map(name => `
-      <div class="shop-card" onclick="sendGift('${name}')">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/></svg>
-        <div><div style="font-size:12px;font-weight:600;">${name}</div><div style="font-size:11px;color:var(--text-sub);">25 Stars</div></div>
-      </div>
-    `).join('');
-
-    const savedTheme = localStorage.getItem('sv_theme');
-    if (savedTheme === 'light') document.body.classList.add('theme-light');
-
-    function setTheme(t) {
-      document.body.classList.toggle('theme-light', t === 'light');
-      localStorage.setItem('sv_theme', t);
+    function switchTab(t) {
+      document.getElementById('tab-chats').style.display = t === 'chats' ? 'block' : 'none';
+      document.getElementById('tab-settings').style.display = t === 'settings' ? 'block' : 'none';
+      document.getElementById('nav-chats').classList.toggle('active', t === 'chats');
+      document.getElementById('nav-settings').classList.toggle('active', t === 'settings');
     }
 
-    function applyCustomFont() {
-      const f = document.getElementById('ttf-upload').files[0];
-      if (!f) return;
-      const r = new FileReader();
-      r.onload = () => {
-        const font = new FontFace('UserCustomFont', r.result);
-        font.load().then(loaded => {
-          document.fonts.add(loaded);
-          document.documentElement.style.setProperty('--custom-font', 'UserCustomFont, sans-serif');
-        });
+    function toggleTheme() {
+      const isLight = document.body.classList.toggle('theme-light');
+      document.getElementById('theme-label').innerText = isLight ? 'Светлая' : 'Ночная';
+      localStorage.setItem('sv_theme', isLight ? 'light' : 'dark');
+    }
+    if (localStorage.getItem('sv_theme') === 'light') toggleTheme();
+
+    function loadCustomFont(inp) {
+      const file = inp.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const style = document.createElement('style');
+        style.innerHTML = `@font-face { font-family: 'CustomSV'; src: url('${reader.result}'); } * { font-family: 'CustomSV', sans-serif !important; }`;
+        document.head.appendChild(style);
       };
-      r.readAsArrayBuffer(f);
-    }
-    function resetFont() { document.documentElement.style.removeProperty('--custom-font'); }
-
-    function toggleDrawer(show) { document.getElementById('drawer-bg').style.display = show ? 'block' : 'none'; }
-    function openModal(id) { document.getElementById(id).style.display = 'flex'; }
-    function closeModal(id) { document.getElementById(id).style.display = 'none'; }
-
-    function switchTab(tab) {
-      document.getElementById('view-chats').style.display = tab === 'chats' ? 'block' : 'none';
-      document.getElementById('view-settings').style.display = tab === 'settings' ? 'block' : 'none';
-      document.getElementById('nav-chats').classList.toggle('active', tab === 'chats');
-      document.getElementById('nav-settings').classList.toggle('active', tab === 'settings');
+      reader.readAsDataURL(file);
     }
 
-    function logoutApp() {
-      localStorage.removeItem('sv_uid');
-      localStorage.removeItem('sv_user');
-      location.href = '/logout';
-    }
-
-    let searchTimer = null;
-    function handleSearch() {
+    let searchTimer;
+    function doSearch(q) {
       clearTimeout(searchTimer);
-      const q = document.getElementById('global-search').value.trim();
-      const resBox = document.getElementById('search-results');
-      if (!q) { resBox.innerHTML = ''; return; }
+      const box = document.getElementById('search-results');
+      if (!q.trim()) { box.innerHTML = ''; return; }
       searchTimer = setTimeout(async () => {
-        try {
-          const r = await fetch('/api/search?q=' + encodeURIComponent(q));
-          const list = await r.json();
-          resBox.innerHTML = list.map(u => `
-            <div class="chat-row" style="background:var(--accent-soft);" onclick="openChat(${u.id}, '@${u.username}', '${u.anon_number}', false)">
-              <div class="avatar">${u.username.charAt(0).toUpperCase()}</div>
-              <div class="row-info">
-                <div class="row-title">@${u.username}</div>
-                <div class="row-sub">Найдено: ${u.anon_number}</div>
-              </div>
+        const res = await fetch('/api/search?q=' + encodeURIComponent(q));
+        const list = await res.json();
+        box.innerHTML = list.map(u => `
+          <div class="chat-row" style="background:rgba(51,144,236,0.08)" onclick="openChat(${u.id}, '@${u.username}', '${u.anon_number}')">
+            <div class="avatar">${u.username[0].toUpperCase()}</div>
+            <div class="chat-meta">
+              <div class="chat-name">@${u.username} <span class="badge">Найден</span></div>
+              <div class="chat-sub">${u.anon_number}</div>
             </div>
-          `).join('');
-        } catch (e) {}
+          </div>
+        `).join('');
       }, 250);
     }
 
-    async function openChat(id, title, sub, isSaved) {
-      activeTargetId = id;
+    async function openChat(id, name, num) {
+      targetId = id;
       document.body.classList.add('chat-open');
-      document.getElementById('empty-chat').style.display = 'none';
-      document.getElementById('messages-box').style.display = 'flex';
-      document.getElementById('composer').style.display = 'flex';
-      document.getElementById('hdr-title').innerText = title;
-      document.getElementById('hdr-sub').innerText = sub;
-      document.getElementById('hdr-avatar').innerText = isSaved ? 'И' : title.replace('@','').charAt(0).toUpperCase();
-
-      const r = await fetch('/api/chat/' + id);
-      const data = await r.json();
-      const box = document.getElementById('messages-box');
+      document.getElementById('chat-title').innerText = name;
+      document.getElementById('chat-sub').innerText = num;
+      document.getElementById('input-bar').style.display = 'flex';
+      const res = await fetch('/api/chat/' + id);
+      const data = await res.json();
+      const box = document.getElementById('messages');
       box.innerHTML = '';
-      data.messages.forEach(drawMessage);
+      (data.messages || []).forEach(renderMsg);
     }
 
     function closeChat() {
       document.body.classList.remove('chat-open');
-      activeTargetId = null;
+      targetId = null;
     }
 
-    function drawMessage(m) {
-      const box = document.getElementById('messages-box');
-      const el = document.createElement('div');
-      el.className = 'msg' + (m.sender_id === myId ? ' mine' : '');
+    function renderMsg(m) {
+      const box = document.getElementById('messages');
+      const div = document.createElement('div');
+      div.className = 'msg' + (m.sender_id === myId ? ' mine' : '');
       if (m.gift_icon) {
-        el.innerHTML = `<div class="msg-gift"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/></svg><div style="font-weight:700;">${m.text}</div></div>`;
-      } else if (m.file_data) {
-        el.innerHTML = `<a href="${m.file_data}" download="${m.file_name}" style="color:var(--accent);font-weight:600;">Файл: ${m.file_name}</a>`;
+        div.innerHTML = `<div class="gift-box"><strong>Подарок: ${m.text}</strong></div>`;
       } else {
-        el.innerText = m.text;
+        div.innerText = m.text;
       }
-      box.appendChild(el);
+      box.appendChild(div);
       box.scrollTop = box.scrollHeight;
     }
 
-    function sendMessage() {
-      const inp = document.getElementById('msg-text');
-      if (!inp.value.trim() || !activeTargetId) return;
-      socket.emit('send_message', { senderId: myId, receiverId: activeTargetId, text: inp.value });
+    function sendMsg() {
+      const inp = document.getElementById('msg-inp');
+      if (!inp.value.trim() || !targetId) return;
+      socket.emit('send_message', { senderId: myId, receiverId: targetId, text: inp.value });
       inp.value = '';
     }
 
-    function sendFile() {
-      const file = document.getElementById('file-picker').files[0];
-      if (!file || !activeTargetId) return;
-      const r = new FileReader();
-      r.onload = () => socket.emit('send_message', { senderId: myId, receiverId: activeTargetId, fileData: r.result, fileName: file.name });
-      r.readAsDataURL(file);
-    }
-
     function toggleGifts() {
-      const d = document.getElementById('gift-drawer');
-      d.style.display = d.style.display === 'block' ? 'none' : 'block';
+      const d = document.getElementById('gifts-drawer');
+      d.style.display = d.style.display === 'grid' ? 'none' : 'grid';
     }
 
     function sendGift(name) {
-      if (!activeTargetId) return;
-      socket.emit('send_gift', { senderId: myId, receiverId: activeTargetId, giftName: name, giftIcon: 'gift', price: 25 });
+      if (!targetId) return;
+      socket.emit('send_gift', { senderId: myId, receiverId: targetId, giftName: name, giftIcon: 'GIFT', price: 25 });
       toggleGifts();
     }
 
     async function buyPremium() {
-      const r = await fetch('/api/buy-premium', { method: 'POST' });
-      const d = await r.json();
+      const res = await fetch('/api/buy-premium', { method: 'POST' });
+      const d = await res.json();
       if (d.success) location.reload();
-      else alert(d.message);
+      else alert(d.message || 'Недостаточно Stars');
     }
 
-    socket.emit('join', myId);
-    socket.on('new_message', m => {
-      if (m.sender_id === activeTargetId || m.receiver_id === activeTargetId) drawMessage(m);
+    function logout() {
+      localStorage.removeItem('sv_uid');
+      location.href = '/logout';
+    }
+
+    socket.on('new_message', (m) => {
+      if (m.sender_id === targetId || m.receiver_id === targetId) renderMsg(m);
     });
 
     (function initSeason() {
+      const month = new Date().getMonth();
       const canvas = document.getElementById('season-canvas');
       const ctx = canvas.getContext('2d');
-      let w = canvas.width = window.innerWidth;
-      let h = canvas.height = window.innerHeight;
-      window.addEventListener('resize', () => { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; });
-      const month = new Date().getMonth();
-      const isSnow = (month >= 10 || month <= 4);
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      const isWinter = (month >= 10 || month <= 5);
       const isAutumn = (month === 8 || month === 9);
-      const items = Array.from({ length: 32 }, () => ({
-        x: Math.random() * w, y: Math.random() * h, r: 2 + Math.random() * 3, s: 0.6 + Math.random() * 1.2
+      const items = Array.from({ length: 28 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: 2 + Math.random() * 3,
+        s: 0.6 + Math.random() * 1.2
       }));
-      function loop() {
-        ctx.clearRect(0, 0, w, h);
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = isWinter ? 'rgba(255,255,255,0.6)' : (isAutumn ? 'rgba(255,140,0,0.5)' : 'rgba(255,220,100,0.35)');
         items.forEach(p => {
-          p.y += p.s;
-          p.x += Math.sin(p.y * 0.01) * 0.4;
-          if (p.y > h) { p.y = -10; p.x = Math.random() * w; }
           ctx.beginPath();
-          if (isSnow) { ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); }
-          else if (isAutumn) { ctx.fillStyle = 'rgba(230,126,34,0.65)'; ctx.ellipse(p.x, p.y, p.r * 1.8, p.r, 0.5, 0, Math.PI * 2); }
-          else { ctx.fillStyle = 'rgba(255,215,0,0.45)'; ctx.arc(p.x, p.y, p.r * 1.3, 0, Math.PI * 2); }
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
           ctx.fill();
+          p.y += p.s;
+          if (p.y > canvas.height) { p.y = -5; p.x = Math.random() * canvas.width; }
         });
-        requestAnimationFrame(loop);
+        requestAnimationFrame(draw);
       }
-      loop();
+      draw();
     })();
   </script>
 </body>
